@@ -787,7 +787,7 @@ async function confirmRemoveMember() {
   color: var(--q-leaf);
 }
 .pending-invitation__revoke {
-  min-height: 36px;
+  min-height: var(--q-touch-target);
   padding: 0 0.7rem;
   border: 1px solid var(--q-forest);
   border-radius: var(--q-radius-control);

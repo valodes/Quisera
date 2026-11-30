@@ -61,28 +61,6 @@ const {
   queryFn: ({ signal }) => getHouseholdPreferences(signal),
 })
 
-watch(
-  loadedPrefs,
-  (data) => {
-    if (!data) return
-    prefs.value = {
-      ...data,
-      requiredSlots: [...data.requiredSlots],
-      excludedSlots: [...data.excludedSlots],
-      longRecipeDays: [...data.longRecipeDays],
-    }
-    syncInputsFromPrefs(data)
-  },
-  { immediate: true },
-)
-
-const loadError = computed(() =>
-  prefsQueryError.value instanceof Error
-    ? prefsQueryError.value.message
-    : prefsQueryError.value
-      ? 'Impossible de charger les préférences.'
-      : '',
-)
 const saveError = ref('')
 
 const prefs = ref<HouseholdPlanningPreferences>({
@@ -105,6 +83,61 @@ function syncInputsFromPrefs(value: HouseholdPlanningPreferences) {
     value.weekdayMaxPrepMinutes === null ? '' : String(value.weekdayMaxPrepMinutes)
   maxCaloriesInput.value = value.maxDailyCalories === null ? '' : String(value.maxDailyCalories)
 }
+
+watch(
+  loadedPrefs,
+  (data) => {
+    if (!data) return
+    prefs.value = {
+      ...data,
+      requiredSlots: [...data.requiredSlots],
+      excludedSlots: [...data.excludedSlots],
+      longRecipeDays: [...data.longRecipeDays],
+    }
+    syncInputsFromPrefs(data)
+  },
+  { immediate: true },
+)
+
+const loadError = computed(() =>
+  prefsQueryError.value instanceof Error
+    ? prefsQueryError.value.message
+    : prefsQueryError.value
+      ? 'Impossible de charger les préférences.'
+      : '',
+)
+
+const isDirty = computed(() => {
+  const baseline = loadedPrefs.value
+  if (!baseline) return false
+  const current = {
+    defaultServings: Number(defaultServingsInput.value) || baseline.defaultServings,
+    freshProductsMaxDays: freshDaysInput.value.trim() ? Number(freshDaysInput.value) : null,
+    weekdayMaxPrepMinutes: weekdayMaxInput.value.trim() ? Number(weekdayMaxInput.value) : null,
+    maxDailyCalories: maxCaloriesInput.value.trim() ? Number(maxCaloriesInput.value) : null,
+    calorieBalance: prefs.value.calorieBalance,
+    avoidConsecutiveSameProtein: prefs.value.avoidConsecutiveSameProtein,
+    avoidConsecutiveSameStarch: prefs.value.avoidConsecutiveSameStarch,
+    preserveManualMeals: prefs.value.preserveManualMeals,
+    requiredSlots: [...prefs.value.requiredSlots].toSorted(),
+    excludedSlots: [...prefs.value.excludedSlots].toSorted(),
+    longRecipeDays: [...prefs.value.longRecipeDays].toSorted((a, b) => a - b),
+  }
+  const initial = {
+    defaultServings: baseline.defaultServings,
+    freshProductsMaxDays: baseline.freshProductsMaxDays,
+    weekdayMaxPrepMinutes: baseline.weekdayMaxPrepMinutes,
+    maxDailyCalories: baseline.maxDailyCalories,
+    calorieBalance: baseline.calorieBalance,
+    avoidConsecutiveSameProtein: baseline.avoidConsecutiveSameProtein,
+    avoidConsecutiveSameStarch: baseline.avoidConsecutiveSameStarch,
+    preserveManualMeals: baseline.preserveManualMeals,
+    requiredSlots: [...baseline.requiredSlots].toSorted(),
+    excludedSlots: [...baseline.excludedSlots].toSorted(),
+    longRecipeDays: [...baseline.longRecipeDays].toSorted((a, b) => a - b),
+  }
+  return JSON.stringify(current) !== JSON.stringify(initial)
+})
 
 function slotKey(weekday: number, period: MealPeriod): SlotPreferenceKey {
   return `${weekday as 0 | 1 | 2 | 3 | 4 | 5 | 6}:${period}`
@@ -506,6 +539,9 @@ async function submit() {
       <p v-if="saveError" class="prefs__alert" role="alert">Erreur : {{ saveError }}</p>
 
       <footer class="prefs-sheet__footer">
+        <span v-if="isDirty" class="prefs-sheet__dirty" role="status">
+          Modifications non enregistrées
+        </span>
         <Button type="submit" :loading="saving">
           {{ saving ? 'Enregistrement…' : 'Enregistrer les préférences' }}
         </Button>
@@ -636,7 +672,8 @@ async function submit() {
 }
 
 .servings-control__btn:disabled {
-  opacity: 0.4;
+  border-style: dashed;
+  color: var(--q-leaf);
   cursor: not-allowed;
 }
 
@@ -948,10 +985,24 @@ async function submit() {
 
 .prefs-sheet__footer {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
+  gap: var(--q-space-3);
   padding: var(--q-space-4) var(--q-space-6);
   border-top: 1px solid var(--q-leaf);
   background: var(--q-sage);
+}
+
+.prefs-sheet__dirty {
+  margin-right: auto;
+  padding: var(--q-space-1) var(--q-space-3);
+  border: 1px solid var(--q-terracotta);
+  border-radius: var(--q-radius-control);
+  background: var(--q-shoot);
+  color: var(--q-forest);
+  font-size: var(--q-type-metadata);
+  font-weight: 800;
 }
 
 @media (max-width: 56rem) {
