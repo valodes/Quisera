@@ -562,7 +562,7 @@
 @media (min-width: 64rem) {
   .login-page {
     min-height: 100vh;
-    grid-template-columns: minmax(20rem, 0.88fr) minmax(34rem, 1.12fr);
+    grid-template-columns: minmax(min(100%, 20rem), 0.88fr) minmax(min(100%, 34rem), 1.12fr);
   }
   .login-brand-panel {
     min-height: 100vh;

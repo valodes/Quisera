@@ -28,6 +28,19 @@ const { items, dismiss } = useToast()
         <strong v-if="item.variant === 'error'">Erreur : </strong>
         {{ item.message }}
       </ToastTitle>
+      <button
+        v-if="item.action"
+        type="button"
+        class="toast__action"
+        @click="
+          () => {
+            item.action?.onClick()
+            dismiss(item.id)
+          }
+        "
+      >
+        {{ item.action.label }}
+      </button>
       <ToastClose
         class="toast__close"
         aria-label="Fermer la notification"
@@ -79,6 +92,23 @@ const { items, dismiss } = useToast()
   color: var(--q-peach);
   border: 2px solid var(--q-shoot);
 }
+.toast__action {
+  min-height: var(--q-touch-target);
+  padding: 0 var(--q-space-3);
+  border: 1px solid var(--q-shoot);
+  border-radius: var(--q-radius-control);
+  background: var(--q-shoot);
+  color: var(--q-forest);
+  font-family: var(--q-font-display);
+  font-size: var(--q-type-metadata);
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.toast__action:focus-visible {
+  outline: 3px solid var(--q-focus);
+  outline-offset: 2px;
+}
 .toast--success .toast__icon {
   color: var(--q-shoot);
   flex: none;
@@ -89,7 +119,7 @@ const { items, dismiss } = useToast()
   border: 2px solid var(--q-tomato);
 }
 .toast--error .toast__icon {
-  color: var(--q-tomato);
+  color: var(--q-forest);
   flex: none;
 }
 .toast__message {
@@ -101,8 +131,8 @@ const { items, dismiss } = useToast()
   display: grid;
   place-items: center;
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: var(--q-touch-target);
+  height: var(--q-touch-target);
   border: 0;
   border-radius: var(--q-radius-control);
   background: transparent;

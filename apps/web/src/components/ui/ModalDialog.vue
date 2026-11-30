@@ -5,6 +5,7 @@ import { X } from '@lucide/vue'
 import {
   DialogClose,
   DialogContent,
+  DialogDescription,
   DialogOverlay,
   DialogPortal,
   DialogRoot,
@@ -14,11 +15,13 @@ import {
 withDefaults(
   defineProps<{
     title: string
+    description?: string | null | undefined
     badge?: string | null | undefined
     size?: 'md' | 'lg'
     closeLabel?: string
   }>(),
   {
+    description: null,
     badge: null,
     size: 'lg',
     closeLabel: 'Fermer la fenêtre',
@@ -32,11 +35,18 @@ const open = defineModel<boolean>('open', { default: false })
   <DialogRoot v-model:open="open">
     <DialogPortal>
       <DialogOverlay class="q-modal-overlay" />
-      <DialogContent class="q-modal" :class="`q-modal--${size}`">
+      <DialogContent
+        class="q-modal"
+        :class="`q-modal--${size}`"
+        :aria-describedby="description ? undefined : undefined"
+      >
         <header class="q-modal__head">
           <div class="q-modal__head-text">
             <span v-if="badge" class="q-modal__badge">{{ badge }}</span>
             <DialogTitle class="q-modal__title">{{ title }}</DialogTitle>
+            <DialogDescription v-if="description" class="q-modal__description">
+              {{ description }}
+            </DialogDescription>
           </div>
           <DialogClose class="q-modal__close" :aria-label="closeLabel">
             <X :size="20" aria-hidden="true" />
@@ -113,6 +123,11 @@ const open = defineModel<boolean>('open', { default: false })
   font-weight: 800;
   line-height: var(--q-line-heading);
   text-wrap: balance;
+}
+.q-modal__description {
+  margin: var(--q-space-1) 0 0;
+  color: var(--q-leaf);
+  font-size: var(--q-type-body-small);
 }
 .q-modal__close {
   display: grid;
