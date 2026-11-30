@@ -1,10 +1,37 @@
 <script setup lang="ts">
+import { useQuery } from '@tanstack/vue-query'
+import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ArrowRight, CalendarDays, ChefHat, Clock3, UtensilsCrossed } from '@lucide/vue'
+import {
+  AlertTriangle,
+  ArrowRight,
+  CalendarDays,
+  ChefHat,
+  Clock3,
+  Refrigerator,
+  UtensilsCrossed,
+} from '@lucide/vue'
 import ScoreBadge from '@/components/ui/ScoreBadge.vue'
+import { listFridgeItems } from '@/fridge/api'
+import { expiryUrgency, formatExpiryLabel, todayCivilDate } from '@/fridge/helpers'
 import { useNextMeal } from '@/home/useNextMeal'
+import { queryKeys } from '@/lib/query'
 
 const { loading, error, nextMeal, upcomingMeals, formatMealDate, formatShortDate } = useNextMeal()
+
+const today = todayCivilDate()
+const { data: fridgeItemsData } = useQuery({
+  queryKey: queryKeys.fridgeItems,
+  queryFn: ({ signal }) => listFridgeItems(signal),
+})
+const urgentFridgeItems = computed(() =>
+  (fridgeItemsData.value ?? [])
+    .filter((item) => {
+      const u = expiryUrgency(item.expiresOn, today)
+      return u === 'expired' || u === 'urgent'
+    })
+    .slice(0, 4),
+)
 </script>
 
 <template>
@@ -39,13 +66,27 @@ const { loading, error, nextMeal, upcomingMeals, formatMealDate, formatShortDate
             class="home-stage__cta-primary"
             :to="
               nextMeal.meal.category === 'home' && nextMeal.meal.recipeId
-                ? { name: 'cooking', query: { recipe: nextMeal.meal.recipeId } }
+                ? {
+                    name: 'cooking',
+                    query: {
+                      recipe: nextMeal.meal.recipeId,
+                      ...(nextMeal.meal.servings
+                        ? { servings: String(nextMeal.meal.servings) }
+                        : {}),
+                    },
+                  }
                 : nextMeal.meal.category === 'quitoque' &&
                     nextMeal.cycleId &&
                     nextMeal.meal.selectionId
                   ? {
                       name: 'cooking',
-                      query: { cycle: nextMeal.cycleId, selection: nextMeal.meal.selectionId },
+                      query: {
+                        cycle: nextMeal.cycleId,
+                        selection: nextMeal.meal.selectionId,
+                        ...(nextMeal.meal.servings
+                          ? { servings: String(nextMeal.meal.servings) }
+                          : {}),
+                      },
                     }
                   : { name: 'cooking' }
             "
@@ -109,13 +150,36 @@ const { loading, error, nextMeal, upcomingMeals, formatMealDate, formatShortDate
       </div>
     </section>
 
+    <section
+      v-if="urgentFridgeItems.length"
+      class="home-fridge-alert"
+      aria-label="Produits à consommer vite"
+    >
+      <div class="home-fridge-alert__copy">
+        <AlertTriangle :size="18" aria-hidden="true" />
+        <div>
+          <strong>À consommer vite dans votre frigo</strong>
+          <div class="home-fridge-alert__chips">
+            <span v-for="item in urgentFridgeItems" :key="item.id" class="home-fridge-alert__chip">
+              {{ item.name }} · {{ formatExpiryLabel(item.expiresOn, today) }}
+            </span>
+          </div>
+        </div>
+      </div>
+      <RouterLink class="home-fridge-alert__cta" :to="{ path: '/recettes', query: { frigo: '1' } }">
+        <Refrigerator :size="16" aria-hidden="true" />
+        Voir les recettes
+        <ArrowRight :size="15" aria-hidden="true" />
+      </RouterLink>
+    </section>
+
     <div v-if="upcomingMeals.length" class="home-stage__upcoming">
       <div class="home-stage__upcoming-label">À suivre</div>
       <RouterLink
         v-for="item in upcomingMeals"
         :key="`${item.date}-${item.period}`"
         class="home-stage__upcoming-card"
-        to="/planning"
+        :to="{ name: 'planning', query: { view: 'day', date: item.date } }"
       >
         <div class="home-stage__upcoming-thumb">
           <img
@@ -420,6 +484,61 @@ const { loading, error, nextMeal, upcomingMeals, formatMealDate, formatShortDate
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
+}
+
+.home-fridge-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--q-space-3);
+  padding: var(--q-space-3) var(--q-space-4);
+  border: 1.5px solid var(--q-terracotta);
+  border-radius: var(--q-radius-card);
+  background: var(--q-shoot);
+  color: var(--q-forest);
+}
+
+.home-fridge-alert__copy {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--q-space-3);
+}
+
+.home-fridge-alert__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--q-space-2);
+  margin-top: var(--q-space-1);
+}
+
+.home-fridge-alert__chip {
+  padding: 0.15rem 0.5rem;
+  border: 1px solid var(--q-terracotta);
+  border-radius: var(--q-radius-control);
+  background: var(--q-peach);
+  color: var(--q-forest);
+  font-size: var(--q-type-metadata);
+  font-weight: 700;
+}
+
+.home-fridge-alert__cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: var(--q-touch-target);
+  padding: 0 var(--q-space-4);
+  border-radius: var(--q-radius-control);
+  background: var(--q-forest);
+  color: var(--q-peach);
+  font-family: var(--q-font-display);
+  font-size: var(--q-type-body-small);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.home-fridge-alert__cta:hover {
+  background: var(--q-leaf);
 }
 
 @media (max-width: 64rem) {

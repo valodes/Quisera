@@ -18,7 +18,7 @@ const router = createRouter({
       path: '/',
       name: 'home',
       component: () => import('@/views/HomeView.vue'),
-      meta: { title: 'Accueil', requiresAuth: true },
+      meta: { title: 'Aujourd’hui', requiresAuth: true },
     },
     {
       path: '/connexion',
@@ -78,13 +78,13 @@ const router = createRouter({
       path: '/planning',
       name: 'planning',
       component: () => import('@/views/PlanningView.vue'),
-      meta: { title: 'Planning', requiresAuth: true },
+      meta: { title: 'Menus', requiresAuth: true },
     },
     {
       path: '/planification',
       name: 'planification',
-      component: () => import('@/views/PlanificationView.vue'),
-      meta: { title: 'Planification Quitoque', requiresAuth: true },
+      redirect: { name: 'planning', query: { tab: 'box' } },
+      meta: { title: 'Box Quitoque', requiresAuth: true },
     },
     {
       path: '/parametres',
