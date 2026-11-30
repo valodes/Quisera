@@ -13,6 +13,7 @@ import {
   Plus,
   Sun,
   Trash2,
+  Users,
   Utensils,
   X,
 } from '@lucide/vue'
@@ -138,13 +139,17 @@ function handleSave(period: Period) {
 }
 
 function cookingLinkFor(meal: SlotMeal) {
+  const servingsQuery = meal.servings ? { servings: String(meal.servings) } : {}
   if (meal.category === 'home' && meal.recipeId) {
-    return { name: 'cooking', query: { recipe: meal.recipeId } }
+    return { name: 'cooking', query: { recipe: meal.recipeId, ...servingsQuery } }
   }
   if (meal.category === 'quitoque' && meal.selectionId) {
     const cId = props.cycleIdForDate(props.date)
     if (cId) {
-      return { name: 'cooking', query: { cycle: cId, selection: meal.selectionId } }
+      return {
+        name: 'cooking',
+        query: { cycle: cId, selection: meal.selectionId, ...servingsQuery },
+      }
     }
   }
   return null
@@ -243,6 +248,7 @@ function cookingLinkFor(meal: SlotMeal) {
 
             <div
               v-if="
+                slot.meal.servings ||
                 slot.meal.totalMinutes ||
                 slot.meal.caloriesKcal ||
                 slot.meal.nutriScore ||
@@ -250,6 +256,10 @@ function cookingLinkFor(meal: SlotMeal) {
               "
               class="day-card__metrics"
             >
+              <span v-if="slot.meal.servings" class="day-card__metric">
+                <Users :size="14" aria-hidden="true" />
+                {{ slot.meal.servings }} pers.
+              </span>
               <span v-if="slot.meal.totalMinutes" class="day-card__metric">
                 <Clock3 :size="14" aria-hidden="true" />
                 {{ slot.meal.totalMinutes }} min

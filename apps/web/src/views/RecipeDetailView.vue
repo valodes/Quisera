@@ -2,7 +2,7 @@
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, defineAsyncComponent, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, ChefHat, Clock3, Heart, Pencil, Star, Trash2 } from '@lucide/vue'
+import { ArrowLeft, CalendarPlus, ChefHat, Clock3, Heart, Pencil, Star, Trash2 } from '@lucide/vue'
 import NutritionPanel from '@/components/recipes/NutritionPanel.vue'
 import ServingsStepper from '@/components/recipes/ServingsStepper.vue'
 import Button from '@/components/ui/Button.vue'
@@ -14,6 +14,9 @@ import { useRecipeServings } from '@/recipes/useRecipeServings'
 import '@/styles/recipes.css'
 
 const ModalDialog = defineAsyncComponent(() => import('@/components/ui/ModalDialog.vue'))
+const PlanRecipeModal = defineAsyncComponent(
+  () => import('@/components/planning/PlanRecipeModal.vue'),
+)
 
 const route = useRoute()
 const router = useRouter()
@@ -21,6 +24,7 @@ const queryClient = useQueryClient()
 const pending = ref(false)
 const actionError = ref('')
 const confirmDeleteOpen = ref(false)
+const planModalOpen = ref(false)
 
 const recipeId = computed(() => String(route.params['id'] ?? ''))
 
@@ -128,6 +132,15 @@ async function confirmRemoveRecipe() {
           <h2>{{ recipe.title }}</h2>
         </div>
         <div class="recipe-detail__actions">
+          <Button
+            v-if="recipe.source === 'house'"
+            type="button"
+            variant="secondary"
+            @click="planModalOpen = true"
+          >
+            <CalendarPlus :size="17" aria-hidden="true" />
+            Planifier
+          </Button>
           <RouterLink
             class="recipe-create-link"
             :to="{ name: 'cooking', query: { recipe: recipe.id } }"
@@ -260,6 +273,12 @@ async function confirmRemoveRecipe() {
           <Button :loading="pending" @click="confirmRemoveRecipe">Supprimer définitivement</Button>
         </template>
       </ModalDialog>
+      <PlanRecipeModal
+        v-if="recipe.source === 'house' && planModalOpen"
+        v-model:open="planModalOpen"
+        :recipe-id="recipe.id"
+        :recipe-title="recipe.title"
+      />
     </template>
   </section>
 </template>

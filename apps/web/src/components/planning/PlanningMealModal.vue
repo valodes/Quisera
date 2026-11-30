@@ -89,6 +89,7 @@ const homeStructuredSteps = computed(() =>
 const homeServingsCtrl = useRecipeServings(
   computed(() => homeRecipe.value?.servings ?? null),
   computed(() => homeRecipe.value?.ingredients ?? []),
+  computed(() => props.meal.servings ?? null),
 )
 
 function difficultyLabel(value: string | null | undefined) {
@@ -145,7 +146,14 @@ function difficultyLabel(value: string | null | undefined) {
         <div v-if="cycleId && meal.selectionId" class="planning-modal__sheet-actions">
           <RouterLink
             class="planning-modal__sheet-btn planning-modal__sheet-btn--primary"
-            :to="{ name: 'cooking', query: { cycle: cycleId, selection: meal.selectionId } }"
+            :to="{
+              name: 'cooking',
+              query: {
+                cycle: cycleId,
+                selection: meal.selectionId,
+                ...(meal.servings ? { servings: String(meal.servings) } : {}),
+              },
+            }"
             @click="emit('close')"
           >
             <ChefHat :size="15" aria-hidden="true" />
@@ -227,7 +235,13 @@ function difficultyLabel(value: string | null | undefined) {
             <div class="planning-modal__sheet-actions">
               <RouterLink
                 class="planning-modal__sheet-btn planning-modal__sheet-btn--primary"
-                :to="{ name: 'cooking', query: { recipe: homeRecipe.id } }"
+                :to="{
+                  name: 'cooking',
+                  query: {
+                    recipe: homeRecipe.id,
+                    ...(meal.servings ? { servings: String(meal.servings) } : {}),
+                  },
+                }"
                 @click="emit('close')"
               >
                 <ChefHat :size="15" aria-hidden="true" />

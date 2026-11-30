@@ -353,9 +353,16 @@ const checkedCount = computed(() => {
   return recipe.ingredients.filter((_, index) => isIngredientChecked(index)).length
 })
 
+const routeServings = computed(() => {
+  const raw = Number(route.query['servings'])
+  if (Number.isInteger(raw) && raw >= 1 && raw <= 24) return raw
+  return nextMeal.value?.meal.servings ?? null
+})
+
 const cookingServingsCtrl = useRecipeServings(
   computed(() => activeRecipe.value?.servings ?? null),
   computed(() => activeRecipe.value?.ingredients ?? []),
+  routeServings,
 )
 const displayedCookingIngredients = computed(() => cookingServingsCtrl.scaledIngredients.value)
 

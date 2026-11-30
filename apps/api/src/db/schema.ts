@@ -206,6 +206,7 @@ export const plannedMeal = sqliteTable(
     }),
     restaurantName: text('restaurant_name'),
     notes: text('notes'),
+    servings: integer('servings'),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
   },

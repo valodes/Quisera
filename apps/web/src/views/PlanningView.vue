@@ -13,7 +13,7 @@ import {
   parisCivilDate,
 } from '@quisera/shared/dates'
 import type { PlanningRange, RecipeNutrition } from '@quisera/shared'
-import { Plus, RefreshCw, SlidersHorizontal, X } from '@lucide/vue'
+import { Minus, Plus, RefreshCw, SlidersHorizontal, Users, X } from '@lucide/vue'
 import PlanningDatePicker from '@/components/planning/PlanningDatePicker.vue'
 import RecipeCard from '@/components/recipes/RecipeCard.vue'
 import Button from '@/components/ui/Button.vue'
@@ -21,6 +21,7 @@ import { useToast } from '@/components/ui/toast'
 import { queryKeys } from '@/lib/query'
 import { listRecipes } from '@/recipes/api'
 import { recipeMetricValue, resolveRecipeSourceLabel } from '@/recipes/presentation'
+import { useHouseholdDefaultServings } from '@/recipes/useRecipeServings'
 import { useSlotDrag } from '@/planning/useSlotDrag'
 import {
   clearPlanningSlot,
@@ -83,6 +84,7 @@ const route = useRoute()
 const router = useRouter()
 const queryClient = useQueryClient()
 const toast = useToast()
+const defaultServings = useHouseholdDefaultServings()
 const selectedDate = computed(() =>
   typeof route.query['date'] === 'string' && isCivilDate(route.query['date'])
     ? route.query['date']
@@ -109,6 +111,7 @@ const assignment = ref<
       selectionId: string
       restaurantName: string
       notes: string
+      servings: number
     }
   >
 >({})
@@ -117,6 +120,35 @@ const activeMealModal = ref<{
   period: 'lunch' | 'dinner'
   meal: SlotMeal
 } | null>(null)
+const activeAssignModal = ref<{
+  date: string
+  period: 'lunch' | 'dinner'
+} | null>(null)
+const assignRecipeSearch = ref('')
+
+const filteredAssignHomeRecipes = computed(() => {
+  const q = assignRecipeSearch.value.trim().toLowerCase()
+  if (!q) return homeRecipes.value
+  return homeRecipes.value.filter((item) => item.title.toLowerCase().includes(q))
+})
+
+function openAssignModal(date: string, period: 'lunch' | 'dinner') {
+  assignRecipeSearch.value = ''
+  const form = formFor(date, period)
+  if (!canUseQuitoque(date, period) && form.category === 'quitoque') {
+    form.category = 'home'
+  }
+  activeAssignModal.value = { date, period }
+}
+
+async function submitAssignModal() {
+  if (!activeAssignModal.value) return
+  const { date, period } = activeAssignModal.value
+  await saveSlot(date, period)
+  if (!error.value) {
+    activeAssignModal.value = null
+  }
+}
 
 const todayDate = parisCivilDate(new Date())
 
@@ -487,6 +519,7 @@ function formFor(date: string, period: 'lunch' | 'dinner') {
     selectionId: '',
     restaurantName: '',
     notes: '',
+    servings: defaultServings.value,
   })
 }
 async function syncOrders() {
@@ -553,6 +586,8 @@ async function saveSlot(date: string, period: 'lunch' | 'dinner') {
         period,
         category: 'home',
         recipeId: form.recipeId,
+        servings: form.servings,
+        notes: form.notes.trim() || null,
       })
     else if (form.category === 'quitoque')
       await savePlanningSlot({
@@ -560,6 +595,8 @@ async function saveSlot(date: string, period: 'lunch' | 'dinner') {
         period,
         category: 'quitoque',
         selectionId: form.selectionId,
+        servings: form.servings,
+        notes: form.notes.trim() || null,
       })
     else
       await savePlanningSlot({
@@ -776,60 +813,15 @@ const {
               @open="openMealModal(slot)"
             />
           </div>
-          <details v-else class="planning__assign">
-            <summary>
-              <Plus :size="16" aria-hidden="true" />
-              Ajouter un repas
-            </summary>
-            <div class="planning__form">
-              <select v-model="formFor(slot.date, slot.period).category" aria-label="Type de repas">
-                <option value="home">Maison</option>
-                <option value="quitoque">Quitoque</option>
-                <option value="restaurant">Restaurant</option></select
-              ><select
-                v-if="formFor(slot.date, slot.period).category === 'home'"
-                v-model="formFor(slot.date, slot.period).recipeId"
-                aria-label="Recette maison"
-              >
-                <option value="">Choisir une recette</option>
-                <option v-for="recipe in homeRecipes" :key="recipe.id" :value="recipe.id">
-                  {{ recipe.title }}
-                </option></select
-              ><select
-                v-else-if="formFor(slot.date, slot.period).category === 'quitoque'"
-                v-model="formFor(slot.date, slot.period).selectionId"
-                aria-label="Recette Quitoque"
-              >
-                <option value="">Choisir une recette</option>
-                <option v-for="item in availableSelections" :key="item.id" :value="item.id">
-                  {{ item.title }}
-                </option>
-              </select>
-              <div v-else class="planning__restaurant-fields">
-                <input
-                  v-model="formFor(slot.date, slot.period).restaurantName"
-                  placeholder="Nom du restaurant (facultatif)"
-                  aria-label="Nom du restaurant"
-                /><textarea
-                  v-model="formFor(slot.date, slot.period).notes"
-                  placeholder="Notes (facultatif)"
-                  aria-label="Notes du repas"
-                />
-              </div>
-              <Button
-                variant="secondary"
-                :disabled="
-                  busy ||
-                  (formFor(slot.date, slot.period).category === 'home' &&
-                    !formFor(slot.date, slot.period).recipeId) ||
-                  (formFor(slot.date, slot.period).category === 'quitoque' &&
-                    !formFor(slot.date, slot.period).selectionId)
-                "
-                @click="saveSlot(slot.date, slot.period)"
-                >Enregistrer</Button
-              >
-            </div>
-          </details>
+          <button
+            v-else
+            type="button"
+            class="planning__add-slot-btn"
+            @click="openAssignModal(slot.date, slot.period)"
+          >
+            <Plus :size="16" aria-hidden="true" />
+            Ajouter un repas
+          </button>
         </li>
       </ol>
       <p v-if="!selections.length" class="planning__note">
@@ -906,6 +898,174 @@ const {
       @close="closeMealModal"
       @clear="clearSlot"
     />
+
+    <ModalDialog
+      v-if="activeAssignModal"
+      :open="true"
+      title="Ajouter un repas"
+      :badge="`${labelDate(activeAssignModal.date)} · ${activeAssignModal.period === 'lunch' ? 'Déjeuner' : 'Dîner'}`"
+      size="md"
+      close-label="Fermer"
+      @update:open="
+        (val) => {
+          if (!val) activeAssignModal = null
+        }
+      "
+    >
+      <form class="planning-assign-modal" @submit.prevent="submitAssignModal">
+        <div class="planning-assign-modal__tabs" role="group" aria-label="Type de repas">
+          <button
+            type="button"
+            class="planning-assign-modal__tab"
+            :class="{
+              'is-active':
+                formFor(activeAssignModal.date, activeAssignModal.period).category === 'home',
+            }"
+            @click="formFor(activeAssignModal.date, activeAssignModal.period).category = 'home'"
+          >
+            Maison
+          </button>
+          <button
+            type="button"
+            class="planning-assign-modal__tab"
+            :class="{
+              'is-active':
+                formFor(activeAssignModal.date, activeAssignModal.period).category === 'quitoque',
+            }"
+            :disabled="!canUseQuitoque(activeAssignModal.date, activeAssignModal.period)"
+            @click="formFor(activeAssignModal.date, activeAssignModal.period).category = 'quitoque'"
+          >
+            Quitoque
+          </button>
+          <button
+            type="button"
+            class="planning-assign-modal__tab"
+            :class="{
+              'is-active':
+                formFor(activeAssignModal.date, activeAssignModal.period).category === 'restaurant',
+            }"
+            @click="
+              formFor(activeAssignModal.date, activeAssignModal.period).category = 'restaurant'
+            "
+          >
+            Restaurant
+          </button>
+        </div>
+
+        <template
+          v-if="formFor(activeAssignModal.date, activeAssignModal.period).category === 'home'"
+        >
+          <input
+            v-model="assignRecipeSearch"
+            type="search"
+            class="planning-assign-modal__input"
+            placeholder="Filtrer vos recettes maison…"
+            aria-label="Filtrer les recettes maison"
+          />
+          <select
+            v-model="formFor(activeAssignModal.date, activeAssignModal.period).recipeId"
+            class="planning-assign-modal__input"
+            aria-label="Recette maison"
+          >
+            <option value="">Choisir une recette…</option>
+            <option v-for="recipe in filteredAssignHomeRecipes" :key="recipe.id" :value="recipe.id">
+              {{ recipe.title }}
+            </option>
+          </select>
+        </template>
+
+        <select
+          v-else-if="
+            formFor(activeAssignModal.date, activeAssignModal.period).category === 'quitoque'
+          "
+          v-model="formFor(activeAssignModal.date, activeAssignModal.period).selectionId"
+          class="planning-assign-modal__input"
+          aria-label="Recette Quitoque"
+        >
+          <option value="">Choisir une sélection Quitoque…</option>
+          <option v-for="item in availableSelections" :key="item.id" :value="item.id">
+            {{ item.title }}
+          </option>
+        </select>
+
+        <input
+          v-else
+          v-model="formFor(activeAssignModal.date, activeAssignModal.period).restaurantName"
+          type="text"
+          class="planning-assign-modal__input"
+          placeholder="Nom du restaurant ou sortie (facultatif)"
+          aria-label="Nom du restaurant"
+        />
+
+        <div
+          v-if="formFor(activeAssignModal.date, activeAssignModal.period).category !== 'restaurant'"
+          class="planning-assign-modal__servings"
+        >
+          <span class="planning-assign-modal__servings-label">
+            <Users :size="15" aria-hidden="true" />
+            Nombre de personnes
+          </span>
+          <div class="planning-assign-modal__stepper" role="group" aria-label="Nombre de personnes">
+            <button
+              type="button"
+              class="planning-assign-modal__step-btn"
+              :disabled="formFor(activeAssignModal.date, activeAssignModal.period).servings <= 1"
+              aria-label="Retirer une personne"
+              @click="
+                formFor(activeAssignModal.date, activeAssignModal.period).servings = Math.max(
+                  1,
+                  formFor(activeAssignModal.date, activeAssignModal.period).servings - 1,
+                )
+              "
+            >
+              <Minus :size="14" aria-hidden="true" />
+            </button>
+            <span class="planning-assign-modal__step-val">
+              {{ formFor(activeAssignModal.date, activeAssignModal.period).servings }} pers.
+            </span>
+            <button
+              type="button"
+              class="planning-assign-modal__step-btn"
+              :disabled="formFor(activeAssignModal.date, activeAssignModal.period).servings >= 24"
+              aria-label="Ajouter une personne"
+              @click="
+                formFor(activeAssignModal.date, activeAssignModal.period).servings = Math.min(
+                  24,
+                  formFor(activeAssignModal.date, activeAssignModal.period).servings + 1,
+                )
+              "
+            >
+              <Plus :size="14" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        <input
+          v-model="formFor(activeAssignModal.date, activeAssignModal.period).notes"
+          type="text"
+          class="planning-assign-modal__input"
+          placeholder="Note facultative…"
+          aria-label="Note facultative"
+        />
+
+        <div class="planning-assign-modal__actions">
+          <Button type="button" variant="ghost" @click="activeAssignModal = null">Annuler</Button>
+          <Button
+            type="submit"
+            :loading="busy"
+            :disabled="
+              busy ||
+              (formFor(activeAssignModal.date, activeAssignModal.period).category === 'home' &&
+                !formFor(activeAssignModal.date, activeAssignModal.period).recipeId) ||
+              (formFor(activeAssignModal.date, activeAssignModal.period).category === 'quitoque' &&
+                !formFor(activeAssignModal.date, activeAssignModal.period).selectionId)
+            "
+          >
+            Enregistrer
+          </Button>
+        </div>
+      </form>
+    </ModalDialog>
 
     <ModalDialog
       v-if="confirmDistribution"
@@ -1559,6 +1719,146 @@ const {
 
 .planning__assign summary:hover {
   background: var(--q-shoot);
+}
+
+.planning__add-slot-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  width: 100%;
+  min-height: var(--q-touch-target);
+  padding: 0 var(--q-space-3);
+  border: 1.5px dashed var(--q-leaf);
+  border-radius: var(--q-radius-control);
+  background: var(--q-sage);
+  color: var(--q-forest);
+  font-family: var(--q-font-display);
+  font-size: var(--q-type-body-small);
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color var(--q-duration-fast) var(--q-ease-standard);
+}
+
+.planning__add-slot-btn:hover {
+  background: var(--q-shoot);
+  border-style: solid;
+}
+
+.planning-assign-modal {
+  display: grid;
+  gap: var(--q-space-3);
+}
+
+.planning-assign-modal__tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--q-space-1);
+  padding: var(--q-space-1);
+  border: 1px solid var(--q-leaf);
+  border-radius: var(--q-radius-control);
+  background: var(--q-sage);
+}
+
+.planning-assign-modal__tab {
+  min-height: var(--q-touch-target);
+  border: 1px solid transparent;
+  border-radius: var(--q-radius-control);
+  background: transparent;
+  color: var(--q-forest);
+  font-family: var(--q-font-display);
+  font-size: var(--q-type-body-small);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.planning-assign-modal__tab.is-active {
+  background: var(--q-shoot);
+  border-color: var(--q-forest);
+}
+
+.planning-assign-modal__tab:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.planning-assign-modal__input {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--q-touch-target);
+  padding: var(--q-space-2) var(--q-space-3);
+  border: 1px solid var(--q-leaf);
+  border-radius: var(--q-radius-control);
+  background: var(--q-sage);
+  color: var(--q-forest);
+  font-size: var(--q-type-body-small);
+}
+
+.planning-assign-modal__servings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--q-space-2);
+}
+
+.planning-assign-modal__servings-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--q-forest);
+  font-size: var(--q-type-label);
+  font-weight: 700;
+}
+
+.planning-assign-modal__stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--q-space-2);
+  padding: var(--q-space-1);
+  border: 1px solid var(--q-leaf);
+  border-radius: var(--q-radius-control);
+  background: var(--q-sage);
+}
+
+.planning-assign-modal__step-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--q-leaf);
+  border-radius: var(--q-radius-control);
+  background: var(--q-peach);
+  color: var(--q-forest);
+  cursor: pointer;
+}
+
+.planning-assign-modal__step-btn:hover:not(:disabled) {
+  background: var(--q-shoot);
+}
+
+.planning-assign-modal__step-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.planning-assign-modal__step-val {
+  min-width: 4rem;
+  text-align: center;
+  color: var(--q-forest);
+  font-family: var(--q-font-display);
+  font-size: var(--q-type-body-small);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.planning-assign-modal__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--q-space-2);
+  padding-top: var(--q-space-2);
+  border-top: 1px solid var(--q-sage);
 }
 
 .planning__form {

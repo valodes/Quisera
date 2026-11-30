@@ -83,12 +83,16 @@ export function savePlanningSlot(
         period: 'lunch' | 'dinner'
         category: 'home'
         recipeId: string
+        servings?: number | null
+        notes?: string | null
       }
     | {
         date: string
         period: 'lunch' | 'dinner'
         category: 'quitoque'
         selectionId: string
+        servings?: number | null
+        notes?: string | null
       }
     | {
         date: string

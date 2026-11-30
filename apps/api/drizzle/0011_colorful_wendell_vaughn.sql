@@ -1,0 +1,1 @@
+ALTER TABLE `planned_meal` ADD `servings` integer;

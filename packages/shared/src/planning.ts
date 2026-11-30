@@ -45,6 +45,7 @@ export type PlannedMeal = {
   selectionId: string | null
   restaurantName: string | null
   notes: string | null
+  servings?: number | null
   imageUrl: string | null
   thumbnailUrl: string | null
   description?: string | null

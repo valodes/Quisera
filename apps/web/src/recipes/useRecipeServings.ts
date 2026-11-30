@@ -80,7 +80,13 @@ export function createServingsController<T extends { readonly quantity?: string 
 export function useRecipeServings<T extends { readonly quantity?: string | null }>(
   sourceServings: Ref<number | null | undefined>,
   ingredients: Ref<readonly T[]>,
+  preferredServings?: Ref<number | null | undefined>,
 ) {
   const defaultServings = useHouseholdDefaultServings()
-  return createServingsController(sourceServings, ingredients, defaultServings)
+  const effectiveDefault = computed(() => {
+    const preferred = preferredServings?.value
+    if (typeof preferred === 'number' && preferred > 0) return preferred
+    return defaultServings.value
+  })
+  return createServingsController(sourceServings, ingredients, effectiveDefault)
 }
