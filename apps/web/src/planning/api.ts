@@ -35,9 +35,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return payload as T
 }
 
-export function getPlanning(from: string, to: string) {
+export function getPlanning(from: string, to: string, signal?: AbortSignal) {
   const query = new URLSearchParams({ from, to })
-  return request<PlanningRange>(`?${query}`)
+  return request<PlanningRange>(`?${query}`, signal ? { signal } : undefined)
 }
 
 export function syncDeliveries() {
@@ -49,11 +49,11 @@ export function syncDeliveries() {
   }>('/quitoque/sync', { method: 'POST' })
 }
 
-export function getDelivery(id: string) {
+export function getDelivery(id: string, signal?: AbortSignal) {
   return request<{
     cycle: { id: string; deliveryDate: string }
     selections: DeliverySnapshot[]
-  }>(`/deliveries/${encodeURIComponent(id)}`)
+  }>(`/deliveries/${encodeURIComponent(id)}`, signal ? { signal } : undefined)
 }
 
 export function syncDeliveryRecipes(id: string) {

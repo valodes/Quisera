@@ -18,22 +18,27 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const payload = (await response.json().catch(() => null)) as {
       error?: string
     } | null
-    throw new Error(payload?.error ?? 'Une erreur est survenue. Réessayez.')
+    const error = new Error(payload?.error ?? 'Une erreur est survenue. Réessayez.')
+    Object.assign(error, { status: response.status })
+    throw error
   }
   if (response.status === 204) return undefined as T
   return (await response.json()) as T
 }
 
-export function listRecipes(filters: RecipeFilters, favorites = false) {
+export function listRecipes(filters: RecipeFilters, favorites = false, signal?: AbortSignal) {
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(filters)) {
     if (value !== undefined && value !== '') query.set(key, String(value))
   }
-  return request<RecipeListResponse>(`${favorites ? '/favorites' : ''}?${query}`)
+  return request<RecipeListResponse>(
+    `${favorites ? '/favorites' : ''}?${query}`,
+    signal ? { signal } : undefined,
+  )
 }
 
-export function getRecipe(id: string) {
-  return request<RecipeDetail>(`/${encodeURIComponent(id)}`)
+export function getRecipe(id: string, signal?: AbortSignal) {
+  return request<RecipeDetail>(`/${encodeURIComponent(id)}`, signal ? { signal } : undefined)
 }
 
 export function setFavorite(id: string, favorite: boolean) {

@@ -53,13 +53,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   })
   const payload = (await response.json().catch(() => null)) as (T & { error?: string }) | null
   if (!response.ok) {
-    throw new Error(payload?.error ?? 'Une erreur est survenue.')
+    const error = new Error(payload?.error ?? 'Une erreur est survenue.')
+    Object.assign(error, { status: response.status })
+    throw error
   }
   return payload as T
 }
 
-export async function getProfile() {
-  const result = await request<{ profile: UserProfile }>('/api/profile')
+export async function getProfile(signal?: AbortSignal) {
+  const result = await request<{ profile: UserProfile }>(
+    '/api/profile',
+    signal ? { signal } : undefined,
+  )
   return result.profile
 }
 
@@ -95,8 +100,11 @@ export async function revokeOtherSessions() {
   })
 }
 
-export async function getHousehold() {
-  const result = await request<{ household: HouseholdOverview }>('/api/household')
+export async function getHousehold(signal?: AbortSignal) {
+  const result = await request<{ household: HouseholdOverview }>(
+    '/api/household',
+    signal ? { signal } : undefined,
+  )
   return result.household
 }
 
@@ -139,9 +147,12 @@ export async function getPublicInvitation(token: string) {
   return result.invitation
 }
 
-export async function getHouseholdPreferences(): Promise<HouseholdPlanningPreferences> {
+export async function getHouseholdPreferences(
+  signal?: AbortSignal,
+): Promise<HouseholdPlanningPreferences> {
   const result = await request<{ preferences: HouseholdPlanningPreferences }>(
     '/api/household/preferences',
+    signal ? { signal } : undefined,
   )
   return result.preferences
 }

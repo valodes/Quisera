@@ -6,8 +6,14 @@ export const queryClient = new QueryClient({
     queries: {
       staleTime: 2 * 60_000,
       gcTime: 15 * 60_000,
-      refetchOnWindowFocus: false,
-      retry: 1,
+      refetchOnWindowFocus: true,
+      retry: (failureCount, error) => {
+        const status = (error as { status?: number } | null)?.status
+        if (typeof status === 'number' && status >= 400 && status < 500) {
+          return false
+        }
+        return failureCount < 1
+      },
     },
   },
 })
@@ -32,4 +38,5 @@ export const queryKeys = {
   fridgeAll: ['fridge'] as const,
   fridgeItems: ['fridge', 'items'] as const,
   fridgeMatches: (includeStaples = false) => ['fridge', 'matches', { includeStaples }] as const,
+  fridgeSuggest: (query: string) => ['fridge', 'suggest', query] as const,
 }

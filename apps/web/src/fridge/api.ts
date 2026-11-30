@@ -39,13 +39,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (response.status === 204) return undefined as T
   const body = (await response.json().catch(() => null)) as { error?: string } | null
   if (!response.ok) {
-    throw new Error(body?.error ?? 'Action impossible pour le moment.')
+    const error = new Error(body?.error ?? 'Action impossible pour le moment.')
+    Object.assign(error, { status: response.status })
+    throw error
   }
   return body as T
 }
 
-export async function listFridgeItems(): Promise<FridgeItem[]> {
-  const result = await request<{ items: FridgeItem[] }>('')
+export async function listFridgeItems(signal?: AbortSignal): Promise<FridgeItem[]> {
+  const result = await request<{ items: FridgeItem[] }>('', signal ? { signal } : undefined)
   return result.items
 }
 
@@ -109,20 +111,31 @@ export function deleteFridgeItem(id: string) {
   return request<void>(`/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
-export async function suggestFridgeIngredients(query: string): Promise<string[]> {
+export async function suggestFridgeIngredients(
+  query: string,
+  signal?: AbortSignal,
+): Promise<string[]> {
   if (query.trim().length < 2) return []
   const result = await request<{ suggestions: string[] }>(
     `/suggest?q=${encodeURIComponent(query.trim())}`,
+    signal ? { signal } : undefined,
   )
   return result.suggestions
 }
 
-export function getFridgeRecipeMatches(options?: { includeStaples?: boolean; itemIds?: string[] }) {
+export function getFridgeRecipeMatches(options?: {
+  includeStaples?: boolean
+  itemIds?: string[]
+  signal?: AbortSignal
+}) {
   const params = new URLSearchParams()
   if (options?.includeStaples) params.set('includeStaples', 'true')
   if (options?.itemIds?.length) params.set('itemIds', options.itemIds.join(','))
   const suffix = params.toString() ? `?${params.toString()}` : ''
-  return request<{ matches: RecipeFridgeMatch[]; fridgeItemCount: number }>(`/matches${suffix}`)
+  return request<{ matches: RecipeFridgeMatch[]; fridgeItemCount: number }>(
+    `/matches${suffix}`,
+    options?.signal ? { signal: options.signal } : undefined,
+  )
 }
 
 export function discoverWebRecipesFromFridge(itemIds: string[]) {
