@@ -497,7 +497,7 @@ async function toggleFavorite(recipe: RecipeSummary) {
   gap: 0.45rem;
   min-height: var(--q-touch-target);
   padding: 0 var(--q-space-4);
-  border-radius: var(--q-radius-pill);
+  border-radius: var(--q-radius-control);
   border: 1.5px solid var(--q-forest);
   background: var(--q-peach);
   color: var(--q-forest);
@@ -533,7 +533,7 @@ async function toggleFavorite(recipe: RecipeSummary) {
 
 .recipe-fridge-chip {
   padding: 0.35rem 0.75rem;
-  border-radius: var(--q-radius-pill);
+  border-radius: var(--q-radius-control);
   border: 1px solid var(--q-leaf);
   background: var(--q-sage);
   color: var(--q-forest);
@@ -616,7 +616,7 @@ async function toggleFavorite(recipe: RecipeSummary) {
   align-items: center;
   gap: 0.2rem;
   padding: 0.1rem 0.45rem;
-  border-radius: var(--q-radius-pill);
+  border-radius: var(--q-radius-control);
   background: var(--q-shoot);
   color: var(--q-terracotta);
   font-size: var(--q-type-metadata);

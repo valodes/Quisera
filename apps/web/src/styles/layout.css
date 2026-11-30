@@ -198,7 +198,7 @@
   gap: var(--q-space-2);
   color: var(--q-peach);
   font-family: var(--q-font-display);
-  font-size: 1.375rem;
+  font-size: var(--q-type-h4);
   font-weight: 750;
   text-decoration: none;
 }
@@ -221,7 +221,7 @@
   max-width: 18ch;
   margin: var(--q-space-3) 0 0;
   font-family: var(--q-font-display);
-  font-size: clamp(1.6rem, 5vw, 2.75rem);
+  font-size: var(--q-type-h2);
   font-weight: 700;
   letter-spacing: -0.025em;
   line-height: 1.08;
@@ -573,7 +573,7 @@
   }
   .login-brand__message p {
     max-width: 13ch;
-    font-size: clamp(2.7rem, 5vw, 4.75rem);
+    font-size: var(--q-type-display);
   }
   .login-form-panel {
     padding: var(--q-space-12);
@@ -635,7 +635,7 @@
   }
   .app-brand--sidebar {
     color: var(--q-sidebar-text);
-    font-size: 1.375rem;
+    font-size: var(--q-type-h4);
   }
   .sidebar-navigation {
     margin-top: var(--q-space-6);

@@ -204,7 +204,7 @@ const { loading, error, nextMeal, upcomingMeals, formatMealDate, formatShortDate
 .home-stage__title {
   margin: 0;
   font-family: var(--q-font-display);
-  font-size: clamp(2.1rem, 4vw, 4.1rem);
+  font-size: var(--q-type-h1);
   font-weight: 800;
   line-height: 1.04;
   letter-spacing: -0.03em;

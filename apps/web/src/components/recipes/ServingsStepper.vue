@@ -61,7 +61,7 @@ const emit = defineEmits<{
   align-items: center;
   gap: 0.35rem;
   padding: 0.25rem 0.55rem;
-  border-radius: var(--q-radius-pill);
+  border-radius: var(--q-radius-control);
   background: var(--q-sage);
   border: 1px solid var(--q-leaf);
   color: var(--q-forest);
@@ -80,7 +80,7 @@ const emit = defineEmits<{
   justify-content: center;
   width: 1.6rem;
   height: 1.6rem;
-  border-radius: var(--q-radius-pill);
+  border-radius: var(--q-radius-control);
   border: 1px solid var(--q-leaf);
   background: var(--q-peach);
   color: var(--q-forest);
@@ -103,7 +103,7 @@ const emit = defineEmits<{
   align-items: center;
   gap: 0.2rem;
   padding: 0.15rem 0.45rem;
-  border-radius: var(--q-radius-pill);
+  border-radius: var(--q-radius-control);
   border: 1px solid var(--q-terracotta);
   background: var(--q-peach);
   color: var(--q-terracotta);

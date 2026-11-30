@@ -621,7 +621,7 @@ async function handleRevokeOtherSessions() {
   background: var(--q-shoot);
   color: var(--q-forest);
   font-family: var(--q-font-display);
-  font-size: 1.75rem;
+  font-size: var(--q-type-h3);
   font-weight: 850;
 }
 
@@ -1016,7 +1016,7 @@ async function handleRevokeOtherSessions() {
 .theme-card__swatch {
   width: 1.65rem;
   height: 1.65rem;
-  border-radius: 999px;
+  border-radius: var(--q-radius-control);
   border: 2px solid var(--q-forest);
   flex: none;
 }

@@ -638,7 +638,7 @@ async function handleToggleWallet() {
   border-radius: var(--q-radius-control);
   background: var(--q-shoot);
   color: var(--q-forest);
-  font-size: 0.7rem;
+  font-size: var(--q-type-metadata);
   font-weight: 800;
 }
 .recap-servings {

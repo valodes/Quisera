@@ -625,7 +625,7 @@ async function importFromCatalog(item: ExternalCatalogItem) {
 
 .import-servings-banner__btn {
   padding: 0.25rem 0.65rem;
-  border-radius: var(--q-radius-pill);
+  border-radius: var(--q-radius-control);
   border: 1px solid var(--q-forest);
   background: var(--q-peach);
   color: var(--q-forest);

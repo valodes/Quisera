@@ -1042,7 +1042,7 @@ onMounted(async () => {
   place-items: center;
   width: 1.5rem;
   height: 1.5rem;
-  border-radius: 999px;
+  border-radius: var(--q-radius-control);
   background: var(--q-shoot);
   color: var(--q-forest);
   font-size: var(--q-type-metadata);
@@ -1131,10 +1131,10 @@ onMounted(async () => {
   min-width: 1.25rem;
   height: 1.25rem;
   padding-inline: 0.3rem;
-  border-radius: 999px;
+  border-radius: var(--q-radius-control);
   background: var(--q-shoot);
   color: var(--q-forest);
-  font-size: 0.7rem;
+  font-size: var(--q-type-metadata);
   font-weight: 850;
 }
 
@@ -1239,7 +1239,7 @@ onMounted(async () => {
   min-height: 34px;
   padding: 0.25rem 0.7rem;
   border: 1px solid var(--q-leaf);
-  border-radius: 999px;
+  border-radius: var(--q-radius-control);
   background: var(--q-sage);
   color: var(--q-forest);
   font-size: var(--q-type-metadata);
@@ -1398,7 +1398,7 @@ onMounted(async () => {
 
 .planif-cart__progress-track {
   height: 8px;
-  border-radius: 999px;
+  border-radius: var(--q-radius-control);
   background: var(--q-peach);
   overflow: hidden;
 }
@@ -1501,7 +1501,7 @@ onMounted(async () => {
 }
 
 .planif-cart__item-info small {
-  font-size: 0.7rem;
+  font-size: var(--q-type-metadata);
   color: var(--q-leaf);
   font-weight: 700;
 }
@@ -1565,7 +1565,7 @@ onMounted(async () => {
   justify-content: space-between;
   padding-top: 0.3rem;
   font-family: var(--q-font-display);
-  font-size: 1.0625rem;
+  font-size: var(--q-type-component);
   font-weight: 850;
 }
 

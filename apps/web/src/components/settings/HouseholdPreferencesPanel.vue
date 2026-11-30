@@ -6,6 +6,8 @@ import {
   Clock,
   Flame,
   Leaf,
+  Minus,
+  Plus,
   RotateCcw,
   Sparkles,
   Users,
@@ -151,6 +153,12 @@ function toggleLongRecipeDay(weekday: number) {
   }
 }
 
+function stepDefaultServings(delta: 1 | -1) {
+  const current = Number(defaultServingsInput.value) || prefs.value.defaultServings || 2
+  const next = Math.max(1, Math.min(24, current + delta))
+  defaultServingsInput.value = String(next)
+}
+
 function parseOptionalInt(raw: string, min: number, max: number, label: string): number | null {
   const trimmed = raw.trim()
   if (!trimmed) return null
@@ -230,21 +238,31 @@ async function submit() {
     </div>
     <p v-else-if="loadError" class="prefs__alert" role="alert">Erreur : {{ loadError }}</p>
 
-    <form v-else class="prefs__form" @submit.prevent="submit">
-      <section class="prefs-card">
-        <div class="prefs-card__head">
-          <div>
-            <h3>
-              <Users :size="18" aria-hidden="true" />
-              Portions par défaut du foyer
-            </h3>
-            <p>
-              Les recettes importées et affichées s’ajustent automatiquement à ce nombre de
-              personnes, indépendamment du nombre de comptes du foyer.
-            </p>
-          </div>
-          <label class="prefs-inline-field" for="pref-default-servings">
-            <span>Personnes</span>
+    <form v-else class="prefs-sheet" @submit.prevent="submit">
+      <!-- Band 1: Portions par défaut du foyer -->
+      <section class="prefs-band prefs-band--inline">
+        <div class="prefs-band__copy">
+          <h3>
+            <Users :size="18" aria-hidden="true" />
+            Portions par défaut du foyer
+          </h3>
+          <p>
+            Les recettes importées et affichées s’ajustent à ce nombre de personnes, indépendamment
+            du nombre de comptes du foyer.
+          </p>
+        </div>
+
+        <div class="servings-control" role="group" aria-label="Nombre de portions par défaut">
+          <button
+            type="button"
+            class="servings-control__btn"
+            :disabled="Number(defaultServingsInput) <= 1"
+            aria-label="Diminuer le nombre de personnes"
+            @click="stepDefaultServings(-1)"
+          >
+            <Minus :size="15" aria-hidden="true" />
+          </button>
+          <label class="servings-control__field" for="pref-default-servings">
             <input
               id="pref-default-servings"
               v-model="defaultServingsInput"
@@ -252,31 +270,42 @@ async function submit() {
               min="1"
               max="24"
               inputmode="numeric"
+              aria-label="Nombre de personnes"
             />
+            <span>pers.</span>
           </label>
+          <button
+            type="button"
+            class="servings-control__btn"
+            :disabled="Number(defaultServingsInput) >= 24"
+            aria-label="Augmenter le nombre de personnes"
+            @click="stepDefaultServings(1)"
+          >
+            <Plus :size="15" aria-hidden="true" />
+          </button>
         </div>
       </section>
 
-      <section class="prefs-card">
-        <div class="prefs-card__head">
-          <div>
+      <!-- Band 2: Créneaux de la semaine (primary anchor) -->
+      <section class="prefs-band">
+        <div class="prefs-band__head">
+          <div class="prefs-band__copy">
             <h3>
               <CalendarCheck2 :size="18" aria-hidden="true" />
-              Créneaux obligatoires et exclus
+              Créneaux de la semaine
             </h3>
             <p>
               Cliquez sur un créneau pour alterner entre <strong>Libre</strong>,
-              <strong>Obligatoire</strong> et <strong>Exclu</strong>. La répartition automatique
-              remplit les créneaux obligatoires en priorité.
+              <strong>Obligatoire</strong> et <strong>Exclu</strong>.
             </p>
           </div>
-          <div class="prefs-card__presets">
+          <div class="prefs-band__presets">
             <button type="button" class="prefs-chip-btn" @click="applyWeekdayLunchPreset">
               Midis ouvrés obligatoires
             </button>
             <button type="button" class="prefs-chip-btn" @click="clearSlots">
               <RotateCcw :size="14" aria-hidden="true" />
-              Tout réinitialiser
+              Réinitialiser
             </button>
           </div>
         </div>
@@ -284,7 +313,7 @@ async function submit() {
         <div class="slot-matrix" role="group" aria-label="Préférences par jour et créneau">
           <div class="slot-matrix__corner" aria-hidden="true" />
           <div v-for="day in WEEKDAYS" :key="day.id" class="slot-matrix__day">
-            <span class="slot-matrix__day-short">{{ day.short }}</span>
+            {{ day.short }}
           </div>
 
           <template v-for="period in PERIODS" :key="period.id">
@@ -306,12 +335,12 @@ async function submit() {
             >
               <Check
                 v-if="getSlotState(day.id, period.id) === 'required'"
-                :size="15"
+                :size="14"
                 aria-hidden="true"
               />
               <Ban
                 v-else-if="getSlotState(day.id, period.id) === 'excluded'"
-                :size="15"
+                :size="14"
                 aria-hidden="true"
               />
               <span>
@@ -328,42 +357,46 @@ async function submit() {
         </div>
       </section>
 
-      <div class="prefs__grid">
-        <section class="prefs-card">
+      <!-- Band 3: Rythme de cuisine & Équilibre calorique -->
+      <section class="prefs-band prefs-band--split">
+        <div class="prefs-group">
           <h3>
             <Leaf :size="18" aria-hidden="true" />
-            Fraîcheur & temps de cuisine
+            Cuisine &amp; fraîcheur
           </h3>
 
-          <label class="prefs-field">
-            <span>Délai max pour les produits frais (jours après livraison)</span>
-            <input
-              v-model="freshDaysInput"
-              type="number"
-              min="1"
-              max="7"
-              inputmode="numeric"
-              placeholder="ex. 3 (vide = sans limite)"
-            />
-            <small>
-              Poisson, viande fraîche et herbes sont placés dans les X premiers jours du cycle.
-            </small>
-          </label>
+          <div class="prefs-pair">
+            <label class="prefs-field" for="pref-fresh-days">
+              <span>Produits frais (jours max)</span>
+              <input
+                id="pref-fresh-days"
+                v-model="freshDaysInput"
+                type="number"
+                min="1"
+                max="7"
+                inputmode="numeric"
+                placeholder="ex. 3"
+              />
+              <small>Jours après livraison</small>
+            </label>
 
-          <label class="prefs-field">
-            <span>
-              <Clock :size="14" aria-hidden="true" />
-              Temps de préparation max en semaine (minutes)
-            </span>
-            <input
-              v-model="weekdayMaxInput"
-              type="number"
-              min="5"
-              max="180"
-              inputmode="numeric"
-              placeholder="ex. 30 (vide = sans limite)"
-            />
-          </label>
+            <label class="prefs-field" for="pref-weekday-max">
+              <span>
+                <Clock :size="14" aria-hidden="true" />
+                Temps max semaine (min)
+              </span>
+              <input
+                id="pref-weekday-max"
+                v-model="weekdayMaxInput"
+                type="number"
+                min="5"
+                max="180"
+                inputmode="numeric"
+                placeholder="ex. 30"
+              />
+              <small>Vide = sans limite</small>
+            </label>
+          </div>
 
           <div class="prefs-field">
             <span>Jours autorisés pour les recettes longues</span>
@@ -381,17 +414,18 @@ async function submit() {
               </button>
             </div>
           </div>
-        </section>
+        </div>
 
-        <section class="prefs-card">
+        <div class="prefs-group">
           <h3>
             <Flame :size="18" aria-hidden="true" />
-            Calories & équilibre
+            Calories &amp; équilibre
           </h3>
 
-          <label class="prefs-field">
-            <span>Plafond calorique journalier (kcal/jour, facultatif)</span>
+          <label class="prefs-field" for="pref-max-calories">
+            <span>Plafond journalier (kcal/jour, facultatif)</span>
             <input
+              id="pref-max-calories"
               v-model="maxCaloriesInput"
               type="number"
               min="600"
@@ -400,36 +434,41 @@ async function submit() {
               inputmode="numeric"
               placeholder="ex. 1600 (vide = sans limite)"
             />
-            <small>Appliqué sur la somme midi + soir lorsque les calories sont connues.</small>
+            <small>Appliqué sur la somme midi + soir quand les calories sont connues.</small>
           </label>
 
           <fieldset class="prefs-fieldset">
             <legend>Répartition midi / soir</legend>
-            <div class="balance-options">
+            <div
+              class="balance-segment"
+              role="group"
+              aria-label="Répartition calorique midi / soir"
+            >
               <button
                 v-for="option in CALORIE_BALANCES"
                 :key="option.id"
                 type="button"
-                class="balance-option"
+                class="balance-segment__btn"
                 :class="{ 'is-active': prefs.calorieBalance === option.id }"
                 :aria-pressed="prefs.calorieBalance === option.id"
+                :title="option.hint"
                 @click="prefs.calorieBalance = option.id"
               >
-                <strong>{{ option.label }}</strong>
-                <span>{{ option.hint }}</span>
+                {{ option.label }}
               </button>
             </div>
           </fieldset>
-        </section>
-      </div>
+        </div>
+      </section>
 
-      <section class="prefs-card">
+      <!-- Band 4: Règles automatiques -->
+      <section class="prefs-band">
         <h3>
           <Sparkles :size="18" aria-hidden="true" />
-          Variété & respect des placements manuels
+          Variété &amp; placements manuels
         </h3>
 
-        <div class="prefs-toggles">
+        <div class="prefs-toggle-list">
           <div class="prefs-switch-row">
             <label for="pref-protein">Éviter la même protéine sur deux repas consécutifs</label>
             <SwitchRoot
@@ -465,26 +504,28 @@ async function submit() {
 
       <p v-if="saveError" class="prefs__alert" role="alert">Erreur : {{ saveError }}</p>
 
-      <div class="prefs__actions">
+      <footer class="prefs-sheet__footer">
         <Button type="submit" :loading="saving">
           {{ saving ? 'Enregistrement…' : 'Enregistrer les préférences' }}
         </Button>
-      </div>
+      </footer>
     </form>
   </div>
 </template>
 
 <style scoped>
 .prefs {
-  display: grid;
-  gap: var(--q-space-4);
+  max-width: 58rem;
 }
+
 .prefs__status {
   padding: var(--q-space-6);
   border-radius: var(--q-radius-card);
   background: var(--q-peach);
+  color: var(--q-forest);
   font-weight: 600;
 }
+
 .prefs__alert {
   margin: 0;
   padding: var(--q-space-3) var(--q-space-4);
@@ -494,36 +535,40 @@ async function submit() {
   color: var(--q-forest);
   font-weight: 700;
 }
-.prefs__form {
-  display: grid;
-  gap: var(--q-space-4);
-}
-.prefs__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--q-space-4);
-}
-@media (max-width: 56rem) {
-  .prefs__grid {
-    grid-template-columns: 1fr;
-  }
-}
-.prefs__actions {
-  display: flex;
-  justify-content: flex-end;
-}
 
-.prefs-card {
+.prefs-sheet {
   display: grid;
-  align-content: start;
-  gap: var(--q-space-4);
-  padding: var(--q-space-6);
   border: 1px solid var(--q-leaf);
   border-radius: var(--q-radius-card);
   background: var(--q-peach);
   color: var(--q-forest);
+  overflow: hidden;
 }
-.prefs-card h3 {
+
+.prefs-band {
+  display: grid;
+  gap: var(--q-space-4);
+  padding: var(--q-space-6);
+}
+
+.prefs-band + .prefs-band {
+  border-top: 1px solid var(--q-sage);
+}
+
+.prefs-band--inline {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--q-space-6);
+  background: var(--q-sage);
+}
+
+.prefs-band--split {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--q-space-8);
+}
+
+.prefs-band h3,
+.prefs-group h3 {
   display: inline-flex;
   align-items: center;
   gap: var(--q-space-2);
@@ -531,30 +576,102 @@ async function submit() {
   font-family: var(--q-font-display);
   font-size: var(--q-type-h4);
   font-weight: 800;
+  color: var(--q-forest);
 }
-.prefs-card__head {
+
+.prefs-band__head {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--q-space-3);
 }
-.prefs-card__head p {
-  margin: var(--q-space-2) 0 0;
-  max-width: 65ch;
+
+.prefs-band__copy {
+  display: grid;
+  gap: var(--q-space-1);
+}
+
+.prefs-band__copy p {
+  margin: 0;
+  max-width: 62ch;
+  color: var(--q-leaf);
   font-size: var(--q-type-body-small);
   line-height: var(--q-line-body);
 }
-.prefs-card__presets {
+
+.prefs-band__presets {
   display: flex;
   flex-wrap: wrap;
   gap: var(--q-space-2);
 }
 
+.servings-control {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--q-space-2);
+  padding: var(--q-space-1);
+  border: 1px solid var(--q-leaf);
+  border-radius: var(--q-radius-control);
+  background: var(--q-peach);
+}
+
+.servings-control__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--q-touch-target);
+  height: var(--q-touch-target);
+  border: 1px solid var(--q-leaf);
+  border-radius: var(--q-radius-control);
+  background: var(--q-sage);
+  color: var(--q-forest);
+  cursor: pointer;
+  transition: background-color var(--q-duration-fast) var(--q-ease-standard);
+}
+
+.servings-control__btn:hover:not(:disabled) {
+  background: var(--q-shoot);
+}
+
+.servings-control__btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.servings-control__field {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--q-space-1);
+  padding-inline: var(--q-space-2);
+  font-size: var(--q-type-body-small);
+  font-weight: 700;
+  color: var(--q-forest);
+}
+
+.servings-control__field input {
+  width: 2.8rem;
+  min-height: var(--q-touch-target);
+  border: 0;
+  background: transparent;
+  color: var(--q-forest);
+  font-family: var(--q-font-display);
+  font-size: var(--q-type-h4);
+  font-weight: 800;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.servings-control__field input:focus-visible,
+.servings-control__btn:focus-visible {
+  outline: 3px solid var(--q-focus);
+  outline-offset: 2px;
+}
+
 .prefs-chip-btn {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: var(--q-space-2);
   min-height: var(--q-touch-target);
   padding: 0 var(--q-space-3);
   border: 1px solid var(--q-leaf);
@@ -565,9 +682,11 @@ async function submit() {
   font-weight: 700;
   cursor: pointer;
 }
+
 .prefs-chip-btn:hover {
   background: var(--q-shoot);
 }
+
 .prefs-chip-btn:focus-visible {
   outline: 3px solid var(--q-focus);
   outline-offset: 2px;
@@ -575,11 +694,12 @@ async function submit() {
 
 .slot-matrix {
   display: grid;
-  grid-template-columns: 3.75rem repeat(7, minmax(0, 1fr));
+  grid-template-columns: 3.5rem repeat(7, minmax(0, 1fr));
   gap: var(--q-space-2);
   overflow-x: auto;
   padding-bottom: var(--q-space-1);
 }
+
 .slot-matrix__day {
   text-align: center;
   font-family: var(--q-font-display);
@@ -587,6 +707,7 @@ async function submit() {
   font-weight: 800;
   color: var(--q-forest);
 }
+
 .slot-matrix__period {
   display: flex;
   align-items: center;
@@ -599,9 +720,9 @@ async function submit() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.3rem;
+  gap: 0.25rem;
   min-height: var(--q-touch-target);
-  min-width: 4.5rem;
+  min-width: 4.25rem;
   padding: var(--q-space-2);
   border: 1px solid var(--q-leaf);
   border-radius: var(--q-radius-control);
@@ -610,32 +731,51 @@ async function submit() {
   cursor: pointer;
   transition: background-color var(--q-duration-fast) var(--q-ease-standard);
 }
+
 .slot-cell:focus-visible {
   outline: 3px solid var(--q-focus);
   outline-offset: 2px;
 }
+
 .slot-cell--normal {
   background: var(--q-peach);
   color: var(--q-forest);
 }
+
 .slot-cell--normal:hover {
   background: var(--q-sage);
 }
+
 .slot-cell--required {
   background: var(--q-shoot);
   border-color: var(--q-forest);
   color: var(--q-forest);
 }
+
 .slot-cell--excluded {
   background: var(--q-sage);
   border-style: dashed;
   color: var(--q-forest);
 }
 
+.prefs-group {
+  display: grid;
+  align-content: start;
+  gap: var(--q-space-4);
+}
+
+.prefs-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--q-space-3);
+}
+
 .prefs-field {
   display: grid;
-  gap: var(--q-space-2);
+  align-content: start;
+  gap: var(--q-space-1);
 }
+
 .prefs-field span {
   display: inline-flex;
   align-items: center;
@@ -644,6 +784,7 @@ async function submit() {
   font-weight: 700;
   color: var(--q-forest);
 }
+
 .prefs-field input {
   width: 100%;
   min-height: var(--q-touch-target);
@@ -655,40 +796,44 @@ async function submit() {
   font-size: 1rem;
   font-variant-numeric: tabular-nums;
 }
+
 .prefs-field input:focus-visible {
   outline: 3px solid var(--q-focus);
   outline-offset: 2px;
 }
+
 .prefs-field small {
   color: var(--q-leaf);
-  font-size: var(--q-type-body-small);
+  font-size: var(--q-type-metadata);
   line-height: var(--q-line-compact);
 }
 
 .day-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--q-space-2);
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--q-space-1);
+  margin-top: var(--q-space-1);
 }
 
 .day-pill {
-  min-width: var(--q-touch-target);
   min-height: var(--q-touch-target);
-  padding: 0 var(--q-space-3);
+  padding: 0 var(--q-space-1);
   border: 1px solid var(--q-leaf);
   border-radius: var(--q-radius-control);
   background: var(--q-sage);
   color: var(--q-forest);
   font-family: var(--q-font-display);
-  font-size: var(--q-type-label);
+  font-size: var(--q-type-metadata);
   font-weight: 700;
   cursor: pointer;
 }
+
 .day-pill.is-active {
   background: var(--q-forest);
   border-color: var(--q-forest);
   color: var(--q-peach);
 }
+
 .day-pill:focus-visible {
   outline: 3px solid var(--q-focus);
   outline-offset: 2px;
@@ -701,54 +846,52 @@ async function submit() {
   padding: 0;
   border: 0;
 }
+
 .prefs-fieldset legend {
-  margin-bottom: var(--q-space-2);
+  margin-bottom: var(--q-space-1);
   font-size: var(--q-type-label);
   font-weight: 700;
   color: var(--q-forest);
 }
 
-.balance-options {
+.balance-segment {
   display: grid;
-  gap: var(--q-space-2);
-}
-
-.balance-option {
-  display: grid;
-  gap: 0.15rem;
-  text-align: left;
-  min-height: var(--q-touch-target);
-  padding: var(--q-space-3);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--q-space-1);
+  padding: var(--q-space-1);
   border: 1px solid var(--q-leaf);
   border-radius: var(--q-radius-control);
   background: var(--q-sage);
+}
+
+.balance-segment__btn {
+  min-height: var(--q-touch-target);
+  padding: var(--q-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--q-radius-control);
+  background: transparent;
   color: var(--q-forest);
-  cursor: pointer;
-}
-.balance-option strong {
   font-family: var(--q-font-display);
-  font-size: var(--q-type-label);
-  font-weight: 800;
-}
-.balance-option span {
   font-size: var(--q-type-metadata);
-  color: var(--q-leaf);
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color var(--q-duration-fast) var(--q-ease-standard);
 }
-.balance-option.is-active {
+
+.balance-segment__btn.is-active {
   background: var(--q-shoot);
   border-color: var(--q-forest);
 }
-.balance-option.is-active span {
-  color: var(--q-forest);
-}
-.balance-option:focus-visible {
+
+.balance-segment__btn:focus-visible {
   outline: 3px solid var(--q-focus);
   outline-offset: 2px;
 }
 
-.prefs-toggles {
+.prefs-toggle-list {
   display: grid;
-  gap: var(--q-space-2);
 }
 
 .prefs-switch-row {
@@ -757,12 +900,15 @@ async function submit() {
   justify-content: space-between;
   gap: var(--q-space-4);
   min-height: var(--q-touch-target);
-  padding: var(--q-space-2) var(--q-space-3);
-  border-radius: var(--q-radius-control);
-  background: var(--q-sage);
+  padding: var(--q-space-3) 0;
   font-size: var(--q-type-body-small);
   font-weight: 600;
 }
+
+.prefs-switch-row + .prefs-switch-row {
+  border-top: 1px solid var(--q-sage);
+}
+
 .prefs-switch-row label {
   cursor: pointer;
 }
@@ -780,9 +926,11 @@ async function submit() {
   background: var(--q-peach);
   transition: background-color var(--q-duration-fast) var(--q-ease-standard);
 }
+
 .q-switch[data-state='checked'] {
   background: var(--q-forest);
 }
+
 .q-switch__thumb {
   display: block;
   width: 18px;
@@ -791,8 +939,45 @@ async function submit() {
   background: var(--q-forest);
   transition: transform var(--q-duration-fast) var(--q-ease-standard);
 }
+
 [data-state='checked'] > .q-switch__thumb {
   transform: translateX(20px);
   background: var(--q-shoot);
+}
+
+.prefs-sheet__footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--q-space-4) var(--q-space-6);
+  border-top: 1px solid var(--q-leaf);
+  background: var(--q-sage);
+}
+
+@media (max-width: 56rem) {
+  .prefs-band {
+    padding: var(--q-space-4);
+  }
+
+  .prefs-band--inline {
+    grid-template-columns: 1fr;
+    gap: var(--q-space-3);
+  }
+
+  .prefs-band--split {
+    grid-template-columns: 1fr;
+    gap: var(--q-space-6);
+  }
+
+  .prefs-pair {
+    grid-template-columns: 1fr;
+  }
+
+  .balance-segment {
+    grid-template-columns: 1fr;
+  }
+
+  .prefs-sheet__footer {
+    padding: var(--q-space-4);
+  }
 }
 </style>
