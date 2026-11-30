@@ -12,15 +12,8 @@ import {
   parisCivilDate,
 } from '@quisera/shared/dates'
 import type { PlanningRange, RecipeNutrition } from '@quisera/shared'
-import {
-  ChefHat,
-  ChevronLeft,
-  ChevronRight,
-  Plus,
-  RefreshCw,
-  SlidersHorizontal,
-  X,
-} from '@lucide/vue'
+import { Plus, RefreshCw, SlidersHorizontal, X } from '@lucide/vue'
+import PlanningDatePicker from '@/components/planning/PlanningDatePicker.vue'
 import RecipeCard from '@/components/recipes/RecipeCard.vue'
 import Button from '@/components/ui/Button.vue'
 import { useToast } from '@/components/ui/toast'
@@ -45,6 +38,9 @@ const PlanningMealModal = defineAsyncComponent(
 )
 const PlanningMonthGrid = defineAsyncComponent(
   () => import('@/components/planning/PlanningMonthGrid.vue'),
+)
+const PlanningDayView = defineAsyncComponent(
+  () => import('@/components/planning/PlanningDayView.vue'),
 )
 const ModalDialog = defineAsyncComponent(() => import('@/components/ui/ModalDialog.vue'))
 
@@ -120,46 +116,69 @@ const activeMealModal = ref<{
   meal: SlotMeal
 } | null>(null)
 
+const todayDate = parisCivilDate(new Date())
+
+function mondayOfWeek(date: string): string {
+  const day = new Date(`${date}T12:00:00Z`).getUTCDay()
+  const offset = day === 0 ? -6 : 1 - day
+  return addCivilDays(date, offset)
+}
+
 const cycles = computed(() => range.value?.deliveryCycles ?? [])
-const currentCycle = computed(
-  () =>
-    cycles.value.find((cycle) => cycle.id === cycleId.value) ??
+function findCycleForWeek(date: string) {
+  const monday = mondayOfWeek(date)
+  const sunday = addCivilDays(monday, 6)
+  return (
     cycles.value
       .toReversed()
-      .find(
-        (cycle) =>
-          cycle.deliveryDate <= selectedDate.value &&
-          addCivilDays(cycle.deliveryDate, 7) >= selectedDate.value,
-      ) ??
-    cycles.value[0],
+      .find((cycle) => cycle.deliveryDate >= monday && cycle.deliveryDate <= sunday) ?? null
+  )
+}
+
+const currentCycle = computed(
+  () =>
+    (cycleId.value ? cycles.value.find((cycle) => cycle.id === cycleId.value) : undefined) ??
+    findCycleForWeek(selectedDate.value),
 )
+const freeWeekStart = computed(() => mondayOfWeek(selectedDate.value))
+const activeRangeStart = computed(() =>
+  currentCycle.value ? currentCycle.value.deliveryDate : freeWeekStart.value,
+)
+const activeRangeEnd = computed(() =>
+  currentCycle.value
+    ? addCivilDays(currentCycle.value.deliveryDate, 7)
+    : addCivilDays(freeWeekStart.value, 6),
+)
+const deliveryDates = computed(() => cycles.value.map((cycle) => cycle.deliveryDate))
 const daysByDate = computed(() => new Map((range.value?.days ?? []).map((day) => [day.date, day])))
 const availableSelections = computed(() => selections.value.filter((item) => item.isAvailable))
 const orderedSlots = computed(() => {
-  if (!currentCycle.value) return []
   const result: Array<{
     date: string
     period: 'lunch' | 'dinner'
     meal: PlanningRange['days'][number]['lunch']['meal']
   }> = []
-  for (let offset = 0; offset <= 7; offset += 1) {
-    const date = addCivilDays(currentCycle.value.deliveryDate, offset)
+  if (currentCycle.value) {
+    for (let offset = 0; offset <= 7; offset += 1) {
+      const date = addCivilDays(currentCycle.value.deliveryDate, offset)
+      const day = daysByDate.value.get(date)
+      if (!day) continue
+      if (offset !== 0) result.push({ date, period: 'lunch', meal: day.lunch.meal })
+      if (offset !== 7) result.push({ date, period: 'dinner', meal: day.dinner.meal })
+    }
+    return result
+  }
+  // Free future/past week outside any Quitoque delivery cycle (Monday lunch -> Sunday dinner)
+  for (let offset = 0; offset < 7; offset += 1) {
+    const date = addCivilDays(freeWeekStart.value, offset)
     const day = daysByDate.value.get(date)
-    if (!day) continue
-    if (offset !== 0) result.push({ date, period: 'lunch', meal: day.lunch.meal })
-    if (offset !== 7) result.push({ date, period: 'dinner', meal: day.dinner.meal })
+    result.push({ date, period: 'lunch', meal: day?.lunch.meal ?? null })
+    result.push({ date, period: 'dinner', meal: day?.dinner.meal ?? null })
   }
   return result
 })
 const selectedDay = computed(() => daysByDate.value.get(selectedDate.value))
 const monthDates = computed(() => monthGridDates(selectedDate.value))
-const monthName = computed(() =>
-  new Intl.DateTimeFormat('fr-FR', {
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'Europe/Paris',
-  }).format(new Date(`${selectedDate.value}T12:00:00`)),
-)
 
 function rangeAround(date: string) {
   return { from: addCivilDays(date, -31), to: addCivilDays(date, 31) }
@@ -180,28 +199,18 @@ async function load(silent = false, forceFresh = false) {
       typeof route.query['cycle'] === 'string'
         ? cycles.value.find((cycle) => cycle.id === route.query['cycle'])
         : undefined
-    const matchingCycle = cycles.value
-      .toReversed()
-      .find(
-        (cycle) =>
-          cycle.deliveryDate <= selectedDate.value &&
-          addCivilDays(cycle.deliveryDate, 7) >= selectedDate.value,
-      )
-    const closestCycle = cycles.value.toSorted(
-      (left, right) =>
-        Math.abs(
-          Date.parse(`${left.deliveryDate}T00:00:00Z`) -
-            Date.parse(`${selectedDate.value}T00:00:00Z`),
-        ) -
-        Math.abs(
-          Date.parse(`${right.deliveryDate}T00:00:00Z`) -
-            Date.parse(`${selectedDate.value}T00:00:00Z`),
-        ),
-    )[0]
-    cycleId.value = requestedCycle?.id ?? matchingCycle?.id ?? closestCycle?.id ?? ''
-    if (view.value === 'week' && cycleId.value && route.query['cycle'] !== cycleId.value)
-      void router.replace({ query: { ...route.query, cycle: cycleId.value } })
-    if (currentCycle.value) await loadSelections(currentCycle.value.id)
+    const matchingCycle = findCycleForWeek(selectedDate.value)
+    cycleId.value = requestedCycle?.id ?? matchingCycle?.id ?? ''
+    if (view.value === 'week' && route.query['cycle'] !== (cycleId.value || undefined)) {
+      void router.replace({
+        query: { ...route.query, cycle: cycleId.value || undefined },
+      })
+    }
+    if (currentCycle.value) {
+      await loadSelections(currentCycle.value.id)
+    } else {
+      selections.value = []
+    }
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : 'Le planning ne peut pas être chargé.'
   } finally {
@@ -405,16 +414,14 @@ function goDate(date: string, nextView = view.value) {
   })
 }
 function shift(amount: number) {
-  if (view.value === 'week' && currentCycle.value) {
-    const index = cycles.value.findIndex((cycle) => cycle.id === currentCycle.value?.id)
-    const target = cycles.value[index + amount]
-    if (target) {
-      cycleId.value = target.id
-      goDate(target.deliveryDate, 'week')
-      return
-    }
-    cycleId.value = ''
-    goDate(addCivilDays(currentCycle.value.deliveryDate, amount * 7), 'week')
+  if (view.value === 'week') {
+    const anchorMonday = mondayOfWeek(
+      currentCycle.value ? currentCycle.value.deliveryDate : selectedDate.value,
+    )
+    const nextMonday = addCivilDays(anchorMonday, amount * 7)
+    const matching = findCycleForWeek(nextMonday)
+    cycleId.value = matching?.id ?? ''
+    goDate(matching ? matching.deliveryDate : nextMonday, 'week')
     return
   }
   goDate(
@@ -423,10 +430,19 @@ function shift(amount: number) {
       : addCivilDays(selectedDate.value, amount),
   )
 }
-function selectCycle(id: string) {
-  cycleId.value = id
-  const cycle = cycles.value.find((item) => item.id === id)
-  if (cycle) goDate(cycle.deliveryDate, 'week')
+function pickDateFromPicker(date: string) {
+  if (view.value === 'week') {
+    const monday = mondayOfWeek(date)
+    const matchingCycle = findCycleForWeek(date)
+    cycleId.value = matchingCycle?.id ?? ''
+    goDate(matchingCycle ? matchingCycle.deliveryDate : monday, 'week')
+    return
+  }
+  goDate(date, view.value)
+}
+
+function goToday() {
+  pickDateFromPicker(todayDate)
 }
 function labelDate(
   date: string,
@@ -637,7 +653,7 @@ const {
         <div class="planning__views" role="group" aria-label="Vue du calendrier">
           <button
             v-for="item in [
-              { id: 'week', label: 'Cycle' },
+              { id: 'week', label: 'Semaine' },
               { id: 'month', label: 'Mois' },
               { id: 'day', label: 'Jour' },
             ] as const"
@@ -648,29 +664,19 @@ const {
             {{ item.label }}
           </button>
         </div>
-        <div class="planning__navigate">
-          <button aria-label="Période précédente" @click="shift(-1)">
-            <ChevronLeft :size="18" aria-hidden="true" />
-          </button>
-          <select
-            v-if="view === 'week' && cycles.length"
-            class="planning__cycle-select"
-            aria-label="Cycle de livraison"
-            :value="cycleId"
-            @change="selectCycle(($event.target as HTMLSelectElement).value)"
-          >
-            <option v-for="cycle in cycles" :key="cycle.id" :value="cycle.id">
-              Livraison · {{ labelDate(cycle.deliveryDate) }}
-            </option>
-          </select>
-          <strong v-else class="planning__period-label">{{
-            view === 'month' ? monthName : labelDate(selectedDate)
-          }}</strong>
-          <button aria-label="Période suivante" @click="shift(1)">
-            <ChevronRight :size="18" aria-hidden="true" />
-          </button>
-        </div>
+        <PlanningDatePicker
+          :view="view"
+          :selected-date="selectedDate"
+          :today-date="todayDate"
+          :active-range-start="activeRangeStart"
+          :active-range-end="activeRangeEnd"
+          :delivery-dates="deliveryDates"
+          @shift="shift"
+          @pick-date="pickDateFromPicker"
+          @go-today="goToday"
+        />
         <span v-if="view === 'week' && currentCycle" class="planning__count">14 créneaux</span>
+        <span v-else-if="view === 'week'" class="planning__count">Semaine libre · 14 créneaux</span>
       </div>
       <div class="planning__bar-actions">
         <Button variant="secondary" :loading="busy" @click="syncOrders"
@@ -695,308 +701,162 @@ const {
     </div>
     <div v-if="loading" class="planning__empty" role="status">Chargement du calendrier…</div>
     <template v-else-if="view === 'week'">
-      <section v-if="!cycles.length" class="planning__empty">
-        <h2>Aucune livraison connue</h2>
-        <p>
-          Synchronisez vos livraisons Quitoque pour créer les cycles à partir de leur date réelle.
-        </p>
-      </section>
-      <template v-else-if="currentCycle">
-        <ol class="planning__slots">
-          <li
-            v-for="slot in orderedSlots"
-            :key="slotKey(slot.date, slot.period)"
-            :data-slot-key="slotKey(slot.date, slot.period)"
-            :class="[
-              'planning__slot',
-              slot.meal ? `planning__slot--${slot.meal.category}` : 'planning__slot--empty',
-              slot.period === 'lunch' &&
-              orderedSlots.some((s) => s.date === slot.date && s.period === 'dinner')
-                ? 'planning__slot--day-start'
-                : '',
-              hasLunchAbove(slot.date, slot.period) ? 'planning__slot--day-continue' : '',
-              dragOverKey === slotKey(slot.date, slot.period) ? 'is-drop-target' : '',
-              dragSource?.date === slot.date && dragSource?.period === slot.period
-                ? 'is-dragging'
-                : '',
-              justDroppedKey === slotKey(slot.date, slot.period) ? 'is-just-dropped' : '',
-              justSwappedKey === slotKey(slot.date, slot.period) ? 'is-just-swapped' : '',
-            ]"
-          >
-            <div v-if="!hasLunchAbove(slot.date, slot.period)" class="planning__day-banner">
-              <strong>{{
-                labelDate(slot.date, {
-                  weekday: 'short',
-                  day: 'numeric',
-                  month: 'short',
-                })
-              }}</strong>
-              <span>{{
-                slot.period === 'dinner'
-                  ? 'Soir de livraison'
-                  : orderedSlots.some((s) => s.date === slot.date && s.period === 'dinner')
-                    ? 'Midi & Soir'
-                    : 'Fin de cycle'
-              }}</span>
-            </div>
-            <div class="planning__slot-subhead">
-              <span class="planning__period-tag" :class="`planning__period-tag--${slot.period}`">{{
-                slot.period === 'lunch' ? 'Déjeuner' : 'Dîner'
-              }}</span>
-              <button
-                v-if="slot.meal"
-                class="planning__clear"
-                :aria-label="`Vider ${slot.period === 'lunch' ? 'le déjeuner' : 'le dîner'} du ${labelDate(slot.date)}`"
-                @click.stop="clearSlot(slot.date, slot.period)"
-              >
-                <X :size="15" aria-hidden="true" />
-              </button>
-            </div>
-            <div
-              v-if="slot.meal"
-              class="planning__meal-wrap"
-              @pointerdown="onMealPointerDown($event, slot)"
-            >
-              <RecipeCard
-                class="planning__recipe-card"
-                :title="slot.meal.title"
-                :source-label="
-                  slot.meal.category === 'restaurant'
-                    ? 'Restaurant'
-                    : (mealMetrics(slot.meal)?.sourceLabel ?? 'Maison')
-                "
-                :image-url="slot.meal.thumbnailUrl || slot.meal.imageUrl"
-                :description="slot.meal.notes || mealMetrics(slot.meal)?.description || null"
-                :total-minutes="mealMetrics(slot.meal)?.totalMinutes ?? null"
-                :calories-kcal="mealMetrics(slot.meal)?.caloriesKcal ?? null"
-                :nutri-score="mealMetrics(slot.meal)?.nutriScore ?? null"
-                :carbon-score="mealMetrics(slot.meal)?.carbonScore ?? null"
-                @open="openMealModal(slot)"
-              />
-            </div>
-            <details v-else class="planning__assign">
-              <summary>
-                <Plus :size="16" aria-hidden="true" />
-                Ajouter un repas
-              </summary>
-              <div class="planning__form">
-                <select
-                  v-model="formFor(slot.date, slot.period).category"
-                  aria-label="Type de repas"
-                >
-                  <option value="home">Maison</option>
-                  <option value="quitoque">Quitoque</option>
-                  <option value="restaurant">Restaurant</option></select
-                ><select
-                  v-if="formFor(slot.date, slot.period).category === 'home'"
-                  v-model="formFor(slot.date, slot.period).recipeId"
-                  aria-label="Recette maison"
-                >
-                  <option value="">Choisir une recette</option>
-                  <option v-for="recipe in homeRecipes" :key="recipe.id" :value="recipe.id">
-                    {{ recipe.title }}
-                  </option></select
-                ><select
-                  v-else-if="formFor(slot.date, slot.period).category === 'quitoque'"
-                  v-model="formFor(slot.date, slot.period).selectionId"
-                  aria-label="Recette Quitoque"
-                >
-                  <option value="">Choisir une recette</option>
-                  <option v-for="item in availableSelections" :key="item.id" :value="item.id">
-                    {{ item.title }}
-                  </option>
-                </select>
-                <div v-else class="planning__restaurant-fields">
-                  <input
-                    v-model="formFor(slot.date, slot.period).restaurantName"
-                    placeholder="Nom du restaurant (facultatif)"
-                    aria-label="Nom du restaurant"
-                  /><textarea
-                    v-model="formFor(slot.date, slot.period).notes"
-                    placeholder="Notes (facultatif)"
-                    aria-label="Notes du repas"
-                  />
-                </div>
-                <Button
-                  variant="secondary"
-                  :disabled="
-                    busy ||
-                    (formFor(slot.date, slot.period).category === 'home' &&
-                      !formFor(slot.date, slot.period).recipeId) ||
-                    (formFor(slot.date, slot.period).category === 'quitoque' &&
-                      !formFor(slot.date, slot.period).selectionId)
-                  "
-                  @click="saveSlot(slot.date, slot.period)"
-                  >Enregistrer</Button
-                >
-              </div>
-            </details>
-          </li>
-        </ol>
-        <p v-if="!selections.length" class="planning__note">
-          La sélection de recettes de cette livraison n’a pas encore été synchronisée.
-        </p>
-      </template>
-    </template>
-    <section v-else-if="view === 'day'" class="planning__day">
-      <h2>{{ labelDate(selectedDate) }}</h2>
-      <article
-        v-for="period in ['lunch', 'dinner'] as const"
-        :key="period"
-        class="planning__day-slot"
-      >
-        <div>
-          <h3>{{ period === 'lunch' ? 'Déjeuner' : 'Dîner' }}</h3>
-          <p
-            v-if="
-              selectedDay?.[period].meal?.category === 'home' && selectedDay[period].meal.recipeId
-            "
-          >
-            <RouterLink :to="`/recettes/${selectedDay[period].meal.recipeId}`">{{
-              selectedDay[period].meal.title
-            }}</RouterLink>
-          </p>
-          <p v-else>
-            {{ selectedDay?.[period].meal?.title ?? 'Aucun repas prévu' }}
-          </p>
-          <small v-if="selectedDay?.[period].meal">{{
-            selectedDay[period].meal.category === 'quitoque'
-              ? 'Quitoque'
-              : selectedDay[period].meal.category === 'home'
-                ? 'Maison'
-                : 'Restaurant'
-          }}</small>
-          <small v-if="selectedDay?.[period].meal?.notes">{{
-            selectedDay[period].meal.notes
-          }}</small>
-          <details
-            v-if="selectedDay?.[period].meal?.category === 'quitoque'"
-            class="planning__recipe-details"
-          >
-            <summary>Consulter la recette</summary>
-            <p v-if="selectionFor(selectedDay?.[period].meal)?.description">
-              {{ selectionFor(selectedDay?.[period].meal)?.description }}
-            </p>
-            <h4>Ingrédients</h4>
-            <ul v-if="selectionFor(selectedDay?.[period].meal)?.ingredients.length">
-              <li
-                v-for="(ingredient, index) in selectionFor(selectedDay?.[period].meal)?.ingredients"
-                :key="`${index}-${ingredient.name}`"
-              >
-                {{ ingredient.name
-                }}<span v-if="ingredient.quantity">
-                  · {{ ingredient.quantity }} {{ ingredient.unit }}</span
-                ><span v-if="ingredient.notes"> · {{ ingredient.notes }}</span>
-              </li>
-            </ul>
-            <p v-else>Ingrédients non disponibles.</p>
-            <h4>Préparation</h4>
-            <ol v-if="selectionFor(selectedDay?.[period].meal)?.steps.length">
-              <li
-                v-for="(step, index) in selectionFor(selectedDay?.[period].meal)?.steps"
-                :key="index"
-              >
-                {{ step }}
-              </li>
-            </ol>
-            <p v-else>Étapes non disponibles.</p>
-          </details>
-        </div>
-        <RouterLink
-          v-if="
-            selectedDay?.[period].meal?.category === 'home' && selectedDay[period].meal.recipeId
-          "
-          class="planning__cook-link"
-          :to="{ name: 'cooking', query: { recipe: selectedDay[period].meal.recipeId } }"
+      <ol class="planning__slots">
+        <li
+          v-for="slot in orderedSlots"
+          :key="slotKey(slot.date, slot.period)"
+          :data-slot-key="slotKey(slot.date, slot.period)"
+          :class="[
+            'planning__slot',
+            slot.meal ? `planning__slot--${slot.meal.category}` : 'planning__slot--empty',
+            slot.period === 'lunch' &&
+            orderedSlots.some((s) => s.date === slot.date && s.period === 'dinner')
+              ? 'planning__slot--day-start'
+              : '',
+            hasLunchAbove(slot.date, slot.period) ? 'planning__slot--day-continue' : '',
+            dragOverKey === slotKey(slot.date, slot.period) ? 'is-drop-target' : '',
+            dragSource?.date === slot.date && dragSource?.period === slot.period
+              ? 'is-dragging'
+              : '',
+            justDroppedKey === slotKey(slot.date, slot.period) ? 'is-just-dropped' : '',
+            justSwappedKey === slotKey(slot.date, slot.period) ? 'is-just-swapped' : '',
+          ]"
         >
-          <ChefHat :size="14" aria-hidden="true" /> Mode cuisine
-        </RouterLink>
-        <RouterLink
-          v-else-if="
-            selectedDay?.[period].meal?.category === 'quitoque' &&
-            selectedDay[period].meal.selectionId &&
-            cycleIdForDate(selectedDate)
-          "
-          class="planning__cook-link"
-          :to="{
-            name: 'cooking',
-            query: {
-              cycle: cycleIdForDate(selectedDate)!,
-              selection: selectedDay[period].meal.selectionId,
-            },
-          }"
-        >
-          <ChefHat :size="14" aria-hidden="true" /> Mode cuisine
-        </RouterLink>
-        <button v-if="selectedDay?.[period].meal" @click="clearSlot(selectedDate, period)">
-          Vider</button
-        ><button @click="changeView('week')">Ouvrir le cycle de livraison</button>
-        <details>
-          <summary>
-            {{ selectedDay?.[period].meal ? 'Remplacer le repas' : 'Ajouter un repas' }}
-          </summary>
-          <div class="planning__form">
-            <select v-model="formFor(selectedDate, period).category" aria-label="Type de repas">
-              <option value="home">Maison</option>
-              <option value="quitoque" :disabled="!canUseQuitoque(selectedDate, period)">
-                Quitoque
-              </option>
-              <option value="restaurant">Restaurant</option></select
-            ><select
-              v-if="formFor(selectedDate, period).category === 'home'"
-              v-model="formFor(selectedDate, period).recipeId"
-              aria-label="Recette maison"
-            >
-              <option value="">Choisir une recette</option>
-              <option v-for="recipe in homeRecipes" :key="recipe.id" :value="recipe.id">
-                {{ recipe.title }}
-              </option></select
-            ><select
-              v-else-if="formFor(selectedDate, period).category === 'quitoque'"
-              v-model="formFor(selectedDate, period).selectionId"
-              aria-label="Recette Quitoque"
-            >
-              <option value="">Choisir une recette</option>
-              <option
-                v-for="item in selections.filter((item) => item.isAvailable)"
-                :key="item.id"
-                :value="item.id"
-              >
-                {{ item.title }}
-              </option>
-            </select>
-            <div v-else class="planning__restaurant-fields">
-              <input
-                v-model="formFor(selectedDate, period).restaurantName"
-                placeholder="Nom du restaurant (facultatif)"
-                aria-label="Nom du restaurant"
-              /><textarea
-                v-model="formFor(selectedDate, period).notes"
-                placeholder="Notes (facultatif)"
-                aria-label="Notes du repas"
-              />
-            </div>
-            <Button
-              variant="secondary"
-              :disabled="
-                busy ||
-                (formFor(selectedDate, period).category === 'home' &&
-                  !formFor(selectedDate, period).recipeId) ||
-                (formFor(selectedDate, period).category === 'quitoque' &&
-                  (!formFor(selectedDate, period).selectionId ||
-                    !canUseQuitoque(selectedDate, period)))
-              "
-              @click="saveSlot(selectedDate, period)"
-              >Enregistrer</Button
-            >
+          <div v-if="!hasLunchAbove(slot.date, slot.period)" class="planning__day-banner">
+            <strong>{{
+              labelDate(slot.date, {
+                weekday: 'short',
+                day: 'numeric',
+                month: 'short',
+              })
+            }}</strong>
+            <span>{{
+              slot.period === 'dinner'
+                ? 'Soir de livraison'
+                : orderedSlots.some((s) => s.date === slot.date && s.period === 'dinner')
+                  ? 'Midi & Soir'
+                  : 'Fin de cycle'
+            }}</span>
           </div>
-        </details>
-      </article>
-    </section>
+          <div class="planning__slot-subhead">
+            <span class="planning__period-tag" :class="`planning__period-tag--${slot.period}`">{{
+              slot.period === 'lunch' ? 'Déjeuner' : 'Dîner'
+            }}</span>
+            <button
+              v-if="slot.meal"
+              class="planning__clear"
+              :aria-label="`Vider ${slot.period === 'lunch' ? 'le déjeuner' : 'le dîner'} du ${labelDate(slot.date)}`"
+              @click.stop="clearSlot(slot.date, slot.period)"
+            >
+              <X :size="15" aria-hidden="true" />
+            </button>
+          </div>
+          <div
+            v-if="slot.meal"
+            class="planning__meal-wrap"
+            @pointerdown="onMealPointerDown($event, slot)"
+          >
+            <RecipeCard
+              class="planning__recipe-card"
+              :title="slot.meal.title"
+              :source-label="
+                slot.meal.category === 'restaurant'
+                  ? 'Restaurant'
+                  : (mealMetrics(slot.meal)?.sourceLabel ?? 'Maison')
+              "
+              :image-url="slot.meal.thumbnailUrl || slot.meal.imageUrl"
+              :description="slot.meal.notes || mealMetrics(slot.meal)?.description || null"
+              :total-minutes="mealMetrics(slot.meal)?.totalMinutes ?? null"
+              :calories-kcal="mealMetrics(slot.meal)?.caloriesKcal ?? null"
+              :nutri-score="mealMetrics(slot.meal)?.nutriScore ?? null"
+              :carbon-score="mealMetrics(slot.meal)?.carbonScore ?? null"
+              @open="openMealModal(slot)"
+            />
+          </div>
+          <details v-else class="planning__assign">
+            <summary>
+              <Plus :size="16" aria-hidden="true" />
+              Ajouter un repas
+            </summary>
+            <div class="planning__form">
+              <select v-model="formFor(slot.date, slot.period).category" aria-label="Type de repas">
+                <option value="home">Maison</option>
+                <option value="quitoque">Quitoque</option>
+                <option value="restaurant">Restaurant</option></select
+              ><select
+                v-if="formFor(slot.date, slot.period).category === 'home'"
+                v-model="formFor(slot.date, slot.period).recipeId"
+                aria-label="Recette maison"
+              >
+                <option value="">Choisir une recette</option>
+                <option v-for="recipe in homeRecipes" :key="recipe.id" :value="recipe.id">
+                  {{ recipe.title }}
+                </option></select
+              ><select
+                v-else-if="formFor(slot.date, slot.period).category === 'quitoque'"
+                v-model="formFor(slot.date, slot.period).selectionId"
+                aria-label="Recette Quitoque"
+              >
+                <option value="">Choisir une recette</option>
+                <option v-for="item in availableSelections" :key="item.id" :value="item.id">
+                  {{ item.title }}
+                </option>
+              </select>
+              <div v-else class="planning__restaurant-fields">
+                <input
+                  v-model="formFor(slot.date, slot.period).restaurantName"
+                  placeholder="Nom du restaurant (facultatif)"
+                  aria-label="Nom du restaurant"
+                /><textarea
+                  v-model="formFor(slot.date, slot.period).notes"
+                  placeholder="Notes (facultatif)"
+                  aria-label="Notes du repas"
+                />
+              </div>
+              <Button
+                variant="secondary"
+                :disabled="
+                  busy ||
+                  (formFor(slot.date, slot.period).category === 'home' &&
+                    !formFor(slot.date, slot.period).recipeId) ||
+                  (formFor(slot.date, slot.period).category === 'quitoque' &&
+                    !formFor(slot.date, slot.period).selectionId)
+                "
+                @click="saveSlot(slot.date, slot.period)"
+                >Enregistrer</Button
+              >
+            </div>
+          </details>
+        </li>
+      </ol>
+      <p v-if="!selections.length" class="planning__note">
+        La sélection de recettes de cette livraison n’a pas encore été synchronisée.
+      </p>
+    </template>
+    <PlanningDayView
+      v-else-if="view === 'day'"
+      :date="selectedDate"
+      :today-date="todayDate"
+      :day="selectedDay"
+      :date-label="labelDate(selectedDate)"
+      :busy="busy"
+      :home-recipes="homeRecipes"
+      :available-selections="availableSelections"
+      :cycle-id-for-date="cycleIdForDate"
+      :can-use-quitoque="canUseQuitoque"
+      :form-for="formFor"
+      @save-slot="saveSlot"
+      @clear-slot="clearSlot"
+      @open-meal="(date, period, meal) => openMealModal({ date, period, meal })"
+      @open-week="changeView('week')"
+      @open-month="changeView('month')"
+      @go-today="goDate(todayDate, 'day')"
+    />
     <PlanningMonthGrid
       v-else
       :month-dates="monthDates"
       :selected-date="selectedDate"
+      :today-date="todayDate"
       :days-by-date="daysByDate"
       :label-date="labelDate"
       @select-date="(date) => goDate(date, 'day')"
@@ -1822,7 +1682,7 @@ const {
   width: 10px;
   height: 10px;
   transform: translateX(-50%);
-  border-radius: 999px;
+  border-radius: var(--q-radius-control);
   background: var(--q-shoot);
   border: 2px solid var(--q-forest);
   z-index: 2;
