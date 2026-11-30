@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-12T19:32:00+01:00",
+  "generatedAt": "2026-11-30T10:00:00+01:00",
   "title": "Design System: Quisera",
   "extensions": {
     "colorMeta": {
@@ -224,6 +224,22 @@
       "description": "44px square icon action with a required accessible name.",
       "html": "<button class=\"ds-icon-button\" type=\"button\" aria-label=\"Fermer\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"m6 6 12 12M18 6 6 18\"/></svg></button>",
       "css": ".ds-icon-button { display: inline-grid; width: 44px; height: 44px; place-items: center; border: 0; border-radius: 4px; background: transparent; color: var(--q-text); transition: background-color 140ms cubic-bezier(.2,.8,.2,1); } .ds-icon-button:hover { background: var(--q-surface-secondary); } .ds-icon-button:focus-visible { outline: 3px solid var(--q-focus); outline-offset: 3px; } .ds-icon-button:disabled { cursor: not-allowed; } @media (prefers-reduced-motion: reduce) { .ds-icon-button { transition: none; } }"
+    },
+    {
+      "name": "Servings Stepper",
+      "kind": "custom",
+      "refersTo": "surface",
+      "description": "Tactile inline serving adjuster for household preferences and recipes.",
+      "html": "<div class=\"ds-stepper\" role=\"group\" aria-label=\"Portions\"><button class=\"ds-stepper__btn\" type=\"button\" aria-label=\"Retirer\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\"><path d=\"M5 12h14\"/></svg></button><span class=\"ds-stepper__val\">2 pers.</span><button class=\"ds-stepper__btn\" type=\"button\" aria-label=\"Ajouter\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\"><path d=\"M12 5v14M5 12h14\"/></svg></button></div>",
+      "css": ".ds-stepper { display: inline-flex; align-items: center; gap: 8px; padding: 4px; border: 1px solid var(--q-leaf); border-radius: 4px; background: var(--q-peach); color: var(--q-forest); font: 700 14px/1.25 'Manrope Variable', sans-serif; } .ds-stepper__btn { display: inline-grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--q-leaf); border-radius: 4px; background: var(--q-sage); color: var(--q-forest); cursor: pointer; transition: background-color 140ms cubic-bezier(.2,.8,.2,1); } .ds-stepper__btn:hover { background: var(--q-shoot); } .ds-stepper__btn:focus-visible { outline: 3px solid var(--q-focus); outline-offset: 2px; } .ds-stepper__val { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Segmented Control",
+      "kind": "nav",
+      "refersTo": "surface",
+      "description": "Quiet three-option horizontal selector used for household preferences.",
+      "html": "<div class=\"ds-segment\" role=\"group\" aria-label=\"Répartition\"><button class=\"ds-segment__btn is-active\" type=\"button\" aria-pressed=\"true\">Équilibré</button><button class=\"ds-segment__btn\" type=\"button\" aria-pressed=\"false\">Midi copieux</button><button class=\"ds-segment__btn\" type=\"button\" aria-pressed=\"false\">Soir copieux</button></div>",
+      "css": ".ds-segment { display: inline-grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; border: 1px solid var(--q-leaf); border-radius: 4px; background: var(--q-sage); } .ds-segment__btn { min-height: 44px; padding: 8px 12px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--q-forest); font: 700 12px/1.2 'Manrope Variable', sans-serif; cursor: pointer; transition: background-color 140ms cubic-bezier(.2,.8,.2,1); } .ds-segment__btn.is-active { background: var(--q-shoot); border-color: var(--q-forest); } .ds-segment__btn:focus-visible { outline: 3px solid var(--q-focus); outline-offset: 2px; }"
     }
   ],
   "narrative": {
