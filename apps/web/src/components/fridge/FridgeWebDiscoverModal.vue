@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Download, ExternalLink, Globe, Search } from '@lucide/vue'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import Button from '@/components/ui/Button.vue'
 import ModalDialog from '@/components/ui/ModalDialog.vue'
@@ -11,19 +11,11 @@ import {
 } from '@/fridge/api'
 import { formatExpiryLabel, pickDefaultWebDiscoverIds } from '@/fridge/helpers'
 
+const modalOpen = defineModel<boolean>('open', { required: true })
+
 const props = defineProps<{
-  open: boolean
   items: readonly FridgeItem[]
 }>()
-
-const emit = defineEmits<{
-  'update:open': [value: boolean]
-}>()
-
-const modalOpen = computed({
-  get: () => props.open,
-  set: (value) => emit('update:open', value),
-})
 
 const selectedIds = ref<string[]>([])
 const loading = ref(false)
@@ -33,7 +25,7 @@ const queriesRun = ref(0)
 const results = shallowRef<FridgeWebDiscoverItem[]>([])
 
 watch(
-  () => props.open,
+  modalOpen,
   (isOpen) => {
     if (isOpen && selectedIds.value.length === 0 && props.items.length > 0) {
       selectedIds.value = pickDefaultWebDiscoverIds(props.items)

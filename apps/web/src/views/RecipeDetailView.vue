@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useQuery } from '@tanstack/vue-query'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, defineAsyncComponent, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, ChefHat, Clock3, Heart, Pencil, Star, Trash2 } from '@lucide/vue'
@@ -7,7 +7,7 @@ import NutritionPanel from '@/components/recipes/NutritionPanel.vue'
 import ServingsStepper from '@/components/recipes/ServingsStepper.vue'
 import Button from '@/components/ui/Button.vue'
 import IconButton from '@/components/ui/IconButton.vue'
-import { queryClient, queryKeys } from '@/lib/query'
+import { queryKeys } from '@/lib/query'
 import { deleteRecipe, getRecipe, setFavorite } from '@/recipes/api'
 import { formatRecipeInstructions } from '@/recipes/instructions'
 import { useRecipeServings } from '@/recipes/useRecipeServings'
@@ -17,6 +17,7 @@ const ModalDialog = defineAsyncComponent(() => import('@/components/ui/ModalDial
 
 const route = useRoute()
 const router = useRouter()
+const queryClient = useQueryClient()
 const pending = ref(false)
 const actionError = ref('')
 const confirmDeleteOpen = ref(false)
@@ -30,9 +31,21 @@ const {
   refetch,
 } = useQuery({
   queryKey: computed(() => queryKeys.recipeDetail(recipeId.value)),
-  queryFn: () => getRecipe(recipeId.value),
+  queryFn: ({ signal }) => getRecipe(recipeId.value, signal),
   enabled: computed(() => recipeId.value.length > 0),
 })
+
+const nutriScoreLabel = computed(
+  () =>
+    recipe.value?.metrics.find((metric) => metric.key === 'nutriScore')?.value ?? 'Non disponible',
+)
+const carbonScoreLabel = computed(
+  () =>
+    recipe.value?.metrics.find((metric) => metric.key === 'carbonScore')?.value ?? 'Non disponible',
+)
+const sourcedMetrics = computed(() =>
+  (recipe.value?.metrics ?? []).filter((item) => item.provenance || item.method),
+)
 
 const servingsCtrl = useRecipeServings(
   computed(() => recipe.value?.servings ?? null),
@@ -168,26 +181,11 @@ async function confirmRemoveRecipe() {
             recipe.totalMinutes ? `${recipe.totalMinutes} min` : 'Durée non disponible'
           }}</span
         ><span><Star :size="17" aria-hidden="true" />{{ difficultyLabel(recipe.difficulty) }}</span
-        ><span
-          >Nutri-Score :
-          {{
-            recipe.metrics.find((metric) => metric.key === 'nutriScore')?.value ?? 'Non disponible'
-          }}</span
-        ><span
-          >Score carbone :
-          {{
-            recipe.metrics.find((metric) => metric.key === 'carbonScore')?.value ?? 'Non disponible'
-          }}</span
-        >
+        ><span>Nutri-Score : {{ nutriScoreLabel }}</span
+        ><span>Score carbone : {{ carbonScoreLabel }}</span>
       </div>
-      <div
-        v-if="recipe.metrics.some((metric) => metric.provenance || metric.method)"
-        class="recipe-detail__metric-notes"
-      >
-        <p
-          v-for="metric in recipe.metrics.filter((item) => item.provenance || item.method)"
-          :key="metric.key"
-        >
+      <div v-if="sourcedMetrics.length" class="recipe-detail__metric-notes">
+        <p v-for="metric in sourcedMetrics" :key="metric.key">
           <strong>{{ metricLabel(metric.key) }} :</strong>
           <span v-if="metric.provenance"> Source : {{ metric.provenance }}.</span>
           <span v-if="metric.method"> Méthode : {{ metric.method }}.</span>

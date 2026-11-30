@@ -4,6 +4,7 @@ defineOptions({ name: 'PlanificationView' })
 import {
   computed,
   defineAsyncComponent,
+  onBeforeUnmount,
   onMounted,
   ref,
   shallowRef,
@@ -26,11 +27,12 @@ import {
   UtensilsCrossed,
   X,
 } from '@lucide/vue'
+import { useQueryClient } from '@tanstack/vue-query'
 import { ProgressIndicator, ProgressRoot } from 'reka-ui'
 import RecipeCard from '@/components/recipes/RecipeCard.vue'
 import Button from '@/components/ui/Button.vue'
 import { useToast } from '@/components/ui/toast'
-import { queryClient, queryKeys } from '@/lib/query'
+import { queryKeys } from '@/lib/query'
 
 const PlanificationProductModal = defineAsyncComponent(
   () => import('@/components/planification/PlanificationProductModal.vue'),
@@ -53,7 +55,24 @@ import {
 
 type PlanificationTab = PlanificationSection | 'recap'
 
+const queryClient = useQueryClient()
 const toast = useToast()
+const pendingTimers = new Set<ReturnType<typeof setTimeout>>()
+
+function schedulePlanifTimeout(fn: () => void, ms: number) {
+  const timer = setTimeout(() => {
+    pendingTimers.delete(timer)
+    fn()
+  }, ms)
+  pendingTimers.add(timer)
+}
+
+onBeforeUnmount(() => {
+  for (const timer of pendingTimers) {
+    clearTimeout(timer)
+  }
+  pendingTimers.clear()
+})
 
 const catalogSections = [
   { id: 'recipes', label: 'Recettes' },
@@ -327,7 +346,7 @@ function triggerCartPulse(kind: 'catch' | 'remove') {
   cartPulse.value = null
   window.requestAnimationFrame(() => {
     cartPulse.value = kind
-    window.setTimeout(() => {
+    schedulePlanifTimeout(() => {
       if (cartPulse.value === kind) cartPulse.value = null
     }, 460)
   })
@@ -402,7 +421,7 @@ function launchFlyToCart(product: CatalogProduct) {
     },
   )
 
-  window.setTimeout(() => triggerCartPulse('catch'), 430)
+  schedulePlanifTimeout(() => triggerCartPulse('catch'), 430)
   animation.addEventListener('finish', () => flyer.remove(), { once: true })
   animation.addEventListener('cancel', () => flyer.remove(), { once: true })
 }

@@ -14,19 +14,13 @@ import {
 } from '@/fridge/api'
 import { FRIDGE_ZONES, type FridgeZone } from '@/fridge/helpers'
 
-const props = defineProps<{
-  open: boolean
-}>()
+const modalOpen = defineModel<boolean>('open', { required: true })
 
 const emit = defineEmits<{
-  'update:open': [value: boolean]
   added: [item: FridgeItem]
 }>()
 
-const modalOpen = computed({
-  get: () => props.open,
-  set: (value) => emit('update:open', value),
-})
+const zoneLabelById = new Map(FRIDGE_ZONES.map((z) => [z.id, z.label]))
 
 const videoRef = ref<HTMLVideoElement | null>(null)
 const cameraState = ref<'idle' | 'starting' | 'active' | 'error'>('idle')
@@ -36,16 +30,20 @@ const manualCode = ref('')
 const lookingUp = ref(false)
 const lookupError = ref('')
 const flashSuccess = ref(false)
+let scanUidSeq = 1
 const scannedHistory = shallowRef<
   Array<{
+    uid: string
     product: FridgeBarcodeProduct
     savedItem: FridgeItem | null
     zone: FridgeZone
   }>
 >([])
+const savedCount = computed(() => scannedHistory.value.filter((entry) => entry.savedItem).length)
 
 let activeStream: MediaStream | null = null
 let rafId: number | null = null
+let flashTimer: ReturnType<typeof setTimeout> | null = null
 let zxingControls: { stop: () => void } | null = null
 let lastScannedCode = ''
 let lastScannedAt = 0
@@ -98,10 +96,13 @@ async function handleDetectedCode(rawCode: string) {
   try {
     const product = await lookupFridgeBarcode(code)
     flashSuccess.value = true
-    setTimeout(() => {
+    if (flashTimer !== null) clearTimeout(flashTimer)
+    flashTimer = setTimeout(() => {
       flashSuccess.value = false
+      flashTimer = null
     }, 550)
 
+    const uid = `${code}-${scanUidSeq++}`
     if (burstMode.value) {
       const res = await addFridgeItem({
         name: product.name,
@@ -110,13 +111,13 @@ async function handleDetectedCode(rawCode: string) {
         zone: product.zone,
       })
       scannedHistory.value = [
-        { product, savedItem: res.item, zone: res.item.zone },
+        { uid, product, savedItem: res.item, zone: res.item.zone },
         ...scannedHistory.value.slice(0, 7),
       ]
       emit('added', res.item)
     } else {
       scannedHistory.value = [
-        { product, savedItem: null, zone: product.zone },
+        { uid, product, savedItem: null, zone: product.zone },
         ...scannedHistory.value.slice(0, 7),
       ]
     }
@@ -251,7 +252,7 @@ function submitManualCode() {
 }
 
 watch(
-  () => props.open,
+  modalOpen,
   (isOpen) => {
     if (isOpen) {
       lookupError.value = ''
@@ -264,6 +265,10 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  if (flashTimer !== null) {
+    clearTimeout(flashTimer)
+    flashTimer = null
+  }
   stopCamera()
 })
 </script>
@@ -283,7 +288,7 @@ onBeforeUnmount(() => {
           <span>Mode rafale (ajout automatique dès le scan)</span>
         </label>
         <span v-if="scannedHistory.length" class="scanner__count">
-          {{ scannedHistory.filter((e) => e.savedItem).length }} ajouté(s)
+          {{ savedCount }} ajouté(s)
         </span>
       </div>
 
@@ -343,11 +348,7 @@ onBeforeUnmount(() => {
       <p v-if="lookupError" class="scanner__error" role="alert">{{ lookupError }}</p>
 
       <ul v-if="scannedHistory.length" class="scanner__history">
-        <li
-          v-for="(entry, idx) in scannedHistory"
-          :key="`${entry.product.barcode}-${idx}`"
-          class="scanner__card"
-        >
+        <li v-for="(entry, idx) in scannedHistory" :key="entry.uid" class="scanner__card">
           <img
             v-if="entry.product.imageUrl"
             :src="entry.product.imageUrl"
@@ -363,7 +364,7 @@ onBeforeUnmount(() => {
               </span>
               <span class="scanner__zone-tag">
                 <Sparkles :size="11" aria-hidden="true" />
-                {{ FRIDGE_ZONES.find((z) => z.id === entry.zone)?.label }}
+                {{ zoneLabelById.get(entry.zone) }}
               </span>
             </div>
           </div>

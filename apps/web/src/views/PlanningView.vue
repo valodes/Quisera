@@ -1,6 +1,7 @@
 <script setup lang="ts">
 defineOptions({ name: 'PlanningView' })
 
+import { useQueryClient } from '@tanstack/vue-query'
 import { computed, defineAsyncComponent, onMounted, ref, shallowRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
@@ -17,7 +18,7 @@ import PlanningDatePicker from '@/components/planning/PlanningDatePicker.vue'
 import RecipeCard from '@/components/recipes/RecipeCard.vue'
 import Button from '@/components/ui/Button.vue'
 import { useToast } from '@/components/ui/toast'
-import { queryClient, queryKeys } from '@/lib/query'
+import { queryKeys } from '@/lib/query'
 import { listRecipes } from '@/recipes/api'
 import { recipeMetricValue, resolveRecipeSourceLabel } from '@/recipes/presentation'
 import { useSlotDrag } from '@/planning/useSlotDrag'
@@ -80,6 +81,7 @@ type HomeRecipeOption = {
 }
 const route = useRoute()
 const router = useRouter()
+const queryClient = useQueryClient()
 const toast = useToast()
 const selectedDate = computed(() =>
   typeof route.query['date'] === 'string' && isCivilDate(route.query['date'])
@@ -658,6 +660,7 @@ const {
               { id: 'day', label: 'Jour' },
             ] as const"
             :key="item.id"
+            type="button"
             :aria-pressed="view === item.id"
             @click="changeView(item.id)"
           >

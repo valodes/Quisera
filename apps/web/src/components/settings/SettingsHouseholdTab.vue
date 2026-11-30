@@ -2,9 +2,9 @@
 defineOptions({ name: 'SettingsHouseholdTab' })
 
 import { Check, Copy, Mail, SlidersHorizontal, Trash2, UserPlus, Users } from '@lucide/vue'
-import { useQuery } from '@tanstack/vue-query'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import {
   createHouseholdInvitation,
   getHousehold,
@@ -14,9 +14,18 @@ import {
 } from '@/account/api'
 import HouseholdPreferencesPanel from '@/components/settings/HouseholdPreferencesPanel.vue'
 import Button from '@/components/ui/Button.vue'
-import { queryClient, queryKeys } from '@/lib/query'
+import { queryKeys } from '@/lib/query'
 
 const ModalDialog = defineAsyncComponent(() => import('@/components/ui/ModalDialog.vue'))
+const queryClient = useQueryClient()
+let copyResetTimer: ReturnType<typeof setTimeout> | null = null
+
+onBeforeUnmount(() => {
+  if (copyResetTimer !== null) {
+    clearTimeout(copyResetTimer)
+    copyResetTimer = null
+  }
+})
 
 defineProps<{
   activeSection: 'membres' | 'preferences'
@@ -33,7 +42,7 @@ const {
   refetch: refetchHousehold,
 } = useQuery({
   queryKey: queryKeys.household,
-  queryFn: getHousehold,
+  queryFn: ({ signal }) => getHousehold(signal),
 })
 
 const householdNameInput = ref('')
@@ -131,8 +140,10 @@ async function copyInviteUrl() {
   try {
     await navigator.clipboard.writeText(createdInviteUrl.value)
     copiedLink.value = true
-    window.setTimeout(() => {
+    if (copyResetTimer !== null) clearTimeout(copyResetTimer)
+    copyResetTimer = setTimeout(() => {
       copiedLink.value = false
+      copyResetTimer = null
     }, 2500)
   } catch {
     copiedLink.value = false
