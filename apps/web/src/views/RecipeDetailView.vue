@@ -184,6 +184,7 @@ async function confirmRemoveRecipe() {
         class="recipe-detail__photo"
         :src="recipe.imageUrl"
         :alt="`Photographie de ${recipe.title}`"
+        decoding="async"
       />
       <p v-if="recipe.description" class="recipe-detail__description">
         {{ recipe.description }}

@@ -22,6 +22,7 @@ import { refDebounced } from '@vueuse/core'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import Button from '@/components/ui/Button.vue'
+import SkeletonBlock from '@/components/ui/SkeletonBlock.vue'
 import { useToast } from '@/components/ui/toast'
 import {
   addFridgeItem,
@@ -246,7 +247,7 @@ function stepQuantity(item: FridgeItem, delta: 1 | -1) {
   const nextQty = adjustFridgeQuantity(item.quantity, delta, item.unit)
   const shouldDelete = nextQty === null && delta < 0 && item.quantity !== null
   if (shouldDelete) {
-    optimisticUpdateMutation.mutate({ kind: 'delete', id: item.id })
+    removeItem(item)
   } else {
     optimisticUpdateMutation.mutate({ kind: 'update', id: item.id, payload: { quantity: nextQty } })
   }
@@ -263,7 +264,25 @@ function moveZone(item: FridgeItem, zone: FridgeZone) {
 }
 
 function removeItem(item: FridgeItem) {
+  const snapshot = { ...item }
   optimisticUpdateMutation.mutate({ kind: 'delete', id: item.id })
+  toast.success(`« ${snapshot.name} » retiré.`, {
+    label: 'Annuler',
+    onClick: async () => {
+      try {
+        await addFridgeItem({
+          name: snapshot.name,
+          quantity: snapshot.quantity,
+          unit: snapshot.unit,
+          zone: snapshot.zone,
+          expiresOn: snapshot.expiresOn,
+        })
+        await invalidateFridge()
+      } catch {
+        toast.error('Impossible de restaurer cet ingrédient.')
+      }
+    },
+  })
 }
 
 function onDragStart(item: FridgeItem, event: DragEvent) {
@@ -424,7 +443,16 @@ function onDragEnd() {
     <p v-if="queryError" class="frigo-alert" role="alert">
       {{ queryError instanceof Error ? queryError.message : 'Impossible de charger le frigo.' }}
     </p>
-    <div v-else-if="loading" class="frigo-state" role="status">Chargement de votre stock…</div>
+    <div
+      v-else-if="loading"
+      class="frigo-zones-grid"
+      role="status"
+      aria-label="Chargement du stock"
+    >
+      <SkeletonBlock height="12rem" />
+      <SkeletonBlock height="12rem" />
+      <SkeletonBlock height="12rem" />
+    </div>
 
     <template v-else>
       <section v-if="urgentItems.length" class="frigo-urgent" aria-label="À consommer vite">
@@ -706,7 +734,7 @@ function onDragEnd() {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  min-height: 2.25rem;
+  min-height: var(--q-touch-target);
   padding: 0 var(--q-space-3);
   border-radius: var(--q-radius-control);
   border: 1px solid var(--q-leaf);
@@ -819,7 +847,7 @@ function onDragEnd() {
   border-radius: var(--q-radius-control);
   border: 1.5px solid var(--q-forest);
   background: var(--q-peach);
-  box-shadow: 0 12px 26px rgba(23, 61, 44, 0.18);
+  box-shadow: 0 12px 26px color-mix(in srgb, var(--q-forest) 22%, transparent);
 }
 
 .frigo-suggestions__btn {
@@ -1059,6 +1087,12 @@ function onDragEnd() {
   flex-shrink: 0;
 }
 
+@media (pointer: coarse) {
+  .frigo-item__grip {
+    display: none;
+  }
+}
+
 .frigo-item__main {
   display: flex;
   align-items: center;
@@ -1121,8 +1155,8 @@ function onDragEnd() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2rem;
-  height: 2rem;
+  width: var(--q-touch-target);
+  height: var(--q-touch-target);
   border-radius: var(--q-radius-control);
   border: 1px solid var(--q-leaf);
   background: var(--q-peach);
@@ -1136,7 +1170,7 @@ function onDragEnd() {
 
 .frigo-icon-btn--danger {
   border-color: var(--q-tomato);
-  color: var(--q-terracotta);
+  color: var(--q-forest);
 }
 
 .frigo-mini-btn,

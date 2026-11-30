@@ -213,7 +213,8 @@ async function runDiscover() {
 }
 
 .web-discover__chip.is-disabled {
-  opacity: 0.45;
+  border-style: dashed;
+  color: var(--q-leaf);
   cursor: not-allowed;
 }
 
@@ -243,7 +244,7 @@ async function runDiscover() {
   border-radius: var(--q-radius-control);
   border: 1px solid var(--q-tomato);
   background: var(--q-peach);
-  color: var(--q-terracotta);
+  color: var(--q-forest);
   font-size: var(--q-type-body-small);
   font-weight: 600;
 }
@@ -341,9 +342,10 @@ async function runDiscover() {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  color: var(--q-terracotta);
+  color: var(--q-forest);
   font-size: var(--q-type-metadata);
   font-weight: 700;
   text-decoration: underline;
+  text-decoration-color: var(--q-terracotta);
 }
 </style>

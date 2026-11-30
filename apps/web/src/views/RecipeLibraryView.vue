@@ -21,6 +21,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import RecipeCard from '@/components/recipes/RecipeCard.vue'
 import Button from '@/components/ui/Button.vue'
 import IconButton from '@/components/ui/IconButton.vue'
+import SkeletonBlock from '@/components/ui/SkeletonBlock.vue'
 import { useToast } from '@/components/ui/toast'
 import {
   getFridgeRecipeMatches,
@@ -355,10 +356,14 @@ async function toggleFavorite(recipe: RecipeSummary) {
 
       <div
         v-if="loading || (fridgeMode && fridgeMatchesLoading)"
-        class="recipe-state"
+        class="recipe-grid"
         role="status"
+        aria-label="Chargement de la bibliothèque"
       >
-        Chargement de la bibliothèque…
+        <SkeletonBlock height="17rem" />
+        <SkeletonBlock height="17rem" />
+        <SkeletonBlock height="17rem" />
+        <SkeletonBlock height="17rem" />
       </div>
       <div v-else-if="error" class="recipe-state recipe-state--error" role="alert">
         <p>{{ error }}</p>
@@ -637,10 +642,11 @@ async function toggleFavorite(recipe: RecipeSummary) {
 }
 
 .recipe-fridge-link {
-  color: var(--q-terracotta);
+  color: var(--q-forest);
   font-size: var(--q-type-body-small);
   font-weight: 700;
   text-decoration: underline;
+  text-decoration-color: var(--q-terracotta);
 }
 
 .recipe-fridge-sections {
@@ -694,16 +700,17 @@ async function toggleFavorite(recipe: RecipeSummary) {
   align-items: center;
   gap: 0.2rem;
   padding: 0.1rem 0.45rem;
+  border: 1px solid var(--q-terracotta);
   border-radius: var(--q-radius-control);
   background: var(--q-shoot);
-  color: var(--q-terracotta);
+  color: var(--q-forest);
   font-size: var(--q-type-metadata);
   font-weight: 800;
 }
 
 .recipe-fridge-missing {
   margin: 0;
-  color: var(--q-terracotta);
+  color: var(--q-forest);
   font-size: var(--q-type-metadata);
   font-weight: 600;
 }

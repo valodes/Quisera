@@ -1048,7 +1048,7 @@ async function importFromCatalog(item: ExternalCatalogItem) {
 }
 
 .catalog-filter-chip {
-  min-height: 2.25rem;
+  min-height: var(--q-touch-target);
   padding: 0 var(--q-space-3);
   border: 1px solid var(--q-leaf);
   border-radius: var(--q-radius-control);
@@ -1080,7 +1080,7 @@ async function importFromCatalog(item: ExternalCatalogItem) {
 
 .catalog-filters-bar__group select,
 .catalog-exclude-input {
-  min-height: 2.25rem;
+  min-height: var(--q-touch-target);
   padding: 0 var(--q-space-2);
   border: 1px solid var(--q-leaf);
   border-radius: var(--q-radius-control);
@@ -1095,7 +1095,7 @@ async function importFromCatalog(item: ExternalCatalogItem) {
 }
 
 .catalog-reset-btn {
-  min-height: 2.25rem;
+  min-height: var(--q-touch-target);
   padding: 0 var(--q-space-3);
   border: 1px solid var(--q-terracotta);
   border-radius: var(--q-radius-control);

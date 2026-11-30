@@ -13,7 +13,7 @@ defineProps<{
 <template>
   <div class="draft-content">
     <div v-if="draft.imageUrl" class="draft-content__photo">
-      <img :src="draft.imageUrl" :alt="draft.title" decoding="async" />
+      <img :src="draft.imageUrl" :alt="draft.title" loading="lazy" decoding="async" />
     </div>
 
     <p v-if="draft.description" class="draft-content__desc">{{ draft.description }}</p>

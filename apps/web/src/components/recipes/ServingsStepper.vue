@@ -78,8 +78,8 @@ const emit = defineEmits<{
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.6rem;
-  height: 1.6rem;
+  width: var(--q-touch-target);
+  height: var(--q-touch-target);
   border-radius: var(--q-radius-control);
   border: 1px solid var(--q-leaf);
   background: var(--q-peach);
@@ -88,7 +88,8 @@ const emit = defineEmits<{
 }
 
 .servings-stepper__btn:disabled {
-  opacity: 0.4;
+  border-style: dashed;
+  color: var(--q-leaf);
   cursor: not-allowed;
 }
 
@@ -106,7 +107,7 @@ const emit = defineEmits<{
   border-radius: var(--q-radius-control);
   border: 1px solid var(--q-terracotta);
   background: var(--q-peach);
-  color: var(--q-terracotta);
+  color: var(--q-forest);
   font-size: var(--q-type-metadata);
   font-weight: 700;
   cursor: pointer;

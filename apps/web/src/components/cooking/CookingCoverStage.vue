@@ -249,7 +249,7 @@ function handleTouchEnd(event: TouchEvent) {
   font-variant-numeric: tabular-nums;
 }
 .cover-toggle-btn {
-  min-height: 36px;
+  min-height: var(--q-touch-target);
   padding: 0 var(--q-space-2);
   border: 1px solid var(--q-shoot);
   border-radius: var(--q-radius-control);
@@ -375,8 +375,8 @@ function handleTouchEnd(event: TouchEvent) {
   overflow-x: auto;
 }
 .cover-step-pill {
-  min-width: 34px;
-  min-height: 36px;
+  min-width: var(--q-touch-target);
+  min-height: var(--q-touch-target);
   padding: 0 0.35rem;
   border: 1px solid var(--q-forest);
   border-radius: var(--q-radius-control);

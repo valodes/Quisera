@@ -354,6 +354,8 @@ onBeforeUnmount(() => {
             :src="entry.product.imageUrl"
             :alt="entry.product.name"
             class="scanner__thumb"
+            loading="lazy"
+            decoding="async"
           />
           <div class="scanner__card-body">
             <strong>{{ entry.product.name }}</strong>
@@ -661,8 +663,8 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2rem;
-  height: 2rem;
+  width: var(--q-touch-target);
+  height: var(--q-touch-target);
   border: 1px solid var(--q-leaf);
   border-radius: var(--q-radius-control);
   background: var(--q-peach);
