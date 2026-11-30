@@ -64,16 +64,183 @@ const SOURCES: ReadonlyArray<{ id: CatalogSourceId; label: string }> = [
   { id: '750g', label: '750g' },
   { id: 'cuisineaz', label: 'CuisineAZ' },
   { id: 'hervecuisine', label: 'Hervé Cuisine' },
+  { id: 'journaldesfemmes', label: 'Journal des Femmes' },
+  { id: 'ricardo', label: 'Ricardo' },
+  { id: 'regal', label: 'Régal' },
+  { id: 'odelices', label: 'Ôdélices' },
+  { id: 'ptitchef', label: 'Ptitchef' },
+  { id: 'lesfoodies', label: 'Les Foodies' },
+  { id: 'chefsimon', label: 'Chef Simon' },
 ]
+
+type MealTypeFilter = 'all' | 'main' | 'starter' | 'soup_salad' | 'apero' | 'dessert'
+
+const MEAL_TYPE_OPTIONS: ReadonlyArray<{ id: MealTypeFilter; label: string }> = [
+  { id: 'all', label: 'Tous les plats' },
+  { id: 'main', label: 'Plat' },
+  { id: 'starter', label: 'Entrée' },
+  { id: 'soup_salad', label: 'Soupe & Salade' },
+  { id: 'apero', label: 'Apéro' },
+  { id: 'dessert', label: 'Dessert' },
+]
+
+const NON_VEG_REGEX =
+  /\b(poulet|volaille|dinde|canard|caille|boeuf|bœuf|veau|porc|jambon|lardon|bacon|saucisse|chorizo|merguez|agneau|mouton|viande|steak|saumon|thon|cabillaud|colin|bar|dorade|truite|sardine|maquereau|crevette|gambas|moule|saint-jacques|calamar|poulpe|poisson|chair a saucisse|magret)\b/i
+
+function foldFilterText(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/œ/g, 'oe')
+    .replace(/æ/g, 'ae')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+}
+
+function classifyMealType(item: ExternalCatalogItem): Exclude<MealTypeFilter, 'all'> {
+  const hay = foldFilterText(`${item.title} ${item.description ?? ''}`)
+  if (
+    /\b(gateau|tartelette|mousse au chocolat|tiramisu|creme brulee|fondant|moelleux|biscuit|cookie|brownie|clafoutis aux|compote|crumble|flan patissier|panna cotta|dessert|brioche|crepe sucree|pancake|muffin|sorbet|glace|chocolat dubai|confiture)\b/.test(
+      hay,
+    )
+  ) {
+    return 'dessert'
+  }
+  if (
+    /\b(apero|aperitif|verrine|bruschetta|tartinade|dip|houmous|guacamole|roules? feuilletes?|brochettes? aperitives?|amuse-bouche|chips|tapas|toasts?)\b/.test(
+      hay,
+    )
+  ) {
+    return 'apero'
+  }
+  if (/\b(soupe|veloute|potage|gaspacho|bouillon|salade|taboule|coleslaw|bowl)\b/.test(hay)) {
+    return 'soup_salad'
+  }
+  if (
+    /\b(entree|carpaccio|tartare|terrine|rillettes|oeufs? cocotte|oeufs? mimosas?|feuillete)\b/.test(
+      hay,
+    )
+  ) {
+    return 'starter'
+  }
+  return 'main'
+}
 
 const catalogQuery = ref('')
 const catalogSource = ref<CatalogSourceId>('all')
+const catalogMealType = ref<MealTypeFilter>('all')
+const catalogMaxMinutes = ref<number | null>(null)
+const catalogVegetarianOnly = ref(false)
+const catalogLightOnly = ref(false)
+const catalogWithImageOnly = ref(false)
+const catalogExcludeInput = ref('')
+const catalogSort = ref<'relevance' | 'time' | 'calories' | 'title'>('relevance')
+const visibleLimit = ref(24)
+const lastFetchedSource = ref<CatalogSourceId | null>(null)
 const catalogLoading = ref(false)
 const catalogError = ref('')
 const catalogItems = shallowRef<ExternalCatalogItem[]>([])
 const catalogStatuses = shallowRef<CatalogSourceStatus[]>([])
 const hasSearched = ref(false)
 const importingUrl = ref<string | null>(null)
+
+const statusBySource = computed(() => new Map(catalogStatuses.value.map((st) => [st.source, st])))
+
+const activeFilterCount = computed(() => {
+  let count = 0
+  if (catalogMealType.value !== 'all') count++
+  if (catalogMaxMinutes.value !== null) count++
+  if (catalogVegetarianOnly.value) count++
+  if (catalogLightOnly.value) count++
+  if (catalogWithImageOnly.value) count++
+  if (catalogExcludeInput.value.trim().length > 0) count++
+  if (catalogSort.value !== 'relevance') count++
+  return count
+})
+
+function resetCatalogFilters() {
+  catalogMealType.value = 'all'
+  catalogMaxMinutes.value = null
+  catalogVegetarianOnly.value = false
+  catalogLightOnly.value = false
+  catalogWithImageOnly.value = false
+  catalogExcludeInput.value = ''
+  catalogSort.value = 'relevance'
+  visibleLimit.value = 24
+}
+
+function selectSourcePill(sourceId: CatalogSourceId) {
+  catalogSource.value = sourceId
+  visibleLimit.value = 24
+  // If user already ran an "all" search, clicking any site filters instantly without re-fetching.
+  // If user ran a single-site search and picks another site, re-run automatically.
+  if (
+    hasSearched.value &&
+    catalogQuery.value.trim().length >= 2 &&
+    lastFetchedSource.value !== 'all' &&
+    lastFetchedSource.value !== sourceId
+  ) {
+    void runCatalogSearch()
+  }
+}
+
+const filteredCatalogItems = computed(() => {
+  let list = catalogItems.value
+  if (catalogSource.value !== 'all') {
+    list = list.filter((item) => item.source === catalogSource.value)
+  }
+  if (catalogMealType.value !== 'all') {
+    list = list.filter((item) => classifyMealType(item) === catalogMealType.value)
+  }
+  if (catalogWithImageOnly.value) {
+    list = list.filter((item) => Boolean(item.imageUrl))
+  }
+  if (catalogMaxMinutes.value !== null) {
+    list = list.filter(
+      (item) =>
+        typeof item.totalMinutes === 'number' && item.totalMinutes <= catalogMaxMinutes.value!,
+    )
+  }
+  if (catalogVegetarianOnly.value) {
+    list = list.filter(
+      (item) => !NON_VEG_REGEX.test(foldFilterText(`${item.title} ${item.description ?? ''}`)),
+    )
+  }
+  if (catalogLightOnly.value) {
+    list = list.filter((item) => typeof item.caloriesKcal === 'number' && item.caloriesKcal <= 500)
+  }
+  const excludedTokens = catalogExcludeInput.value
+    .split(/[,;\s]+/)
+    .map((token) => foldFilterText(token).trim())
+    .filter((token) => token.length >= 2)
+  if (excludedTokens.length > 0) {
+    list = list.filter((item) => {
+      const hay = foldFilterText(`${item.title} ${item.description ?? ''}`)
+      return !excludedTokens.some((token) => hay.includes(token))
+    })
+  }
+  if (catalogSort.value === 'title') {
+    return list.toSorted((a, b) => a.title.localeCompare(b.title, 'fr'))
+  }
+  if (catalogSort.value === 'time') {
+    return list.toSorted((a, b) => {
+      const aTime = a.totalMinutes ?? Number.POSITIVE_INFINITY
+      const bTime = b.totalMinutes ?? Number.POSITIVE_INFINITY
+      if (aTime !== bTime) return aTime - bTime
+      return a.title.localeCompare(b.title, 'fr')
+    })
+  }
+  if (catalogSort.value === 'calories') {
+    return list.toSorted((a, b) => {
+      const aCal = a.caloriesKcal ?? Number.POSITIVE_INFINITY
+      const bCal = b.caloriesKcal ?? Number.POSITIVE_INFINITY
+      if (aCal !== bCal) return aCal - bCal
+      return a.title.localeCompare(b.title, 'fr')
+    })
+  }
+  return list
+})
+
+const visibleCatalogItems = computed(() => filteredCatalogItems.value.slice(0, visibleLimit.value))
 
 // Preview modal state
 const modalOpen = ref(false)
@@ -144,8 +311,10 @@ async function runCatalogSearch() {
 
   catalogLoading.value = true
   hasSearched.value = true
+  visibleLimit.value = 24
   try {
     const result = await searchExternalCatalog(trimmed, catalogSource.value)
+    lastFetchedSource.value = catalogSource.value
     catalogItems.value = result.items
     catalogStatuses.value = result.sourceStatuses
   } catch (cause) {
@@ -227,8 +396,9 @@ async function importFromCatalog(item: ExternalCatalogItem) {
       <div class="recipe-import__heading">
         <h2>Importer ou explorer des recettes</h2>
         <p>
-          Fouillez Jow, Marmiton, 750g, CuisineAZ et Hervé Cuisine, vérifiez la recette en aperçu,
-          ou collez directement n’importe quel lien.
+          Fouillez 12 sites culinaires francophones (Jow, Marmiton, 750g, CuisineAZ, Hervé Cuisine,
+          Journal des Femmes, Ricardo, Régal, Ôdélices, Ptitchef, Les Foodies, Chef Simon) ou collez
+          n’importe quel lien.
         </p>
       </div>
     </div>
@@ -270,80 +440,203 @@ async function importFromCatalog(item: ExternalCatalogItem) {
           </Button>
         </form>
 
-        <div class="catalog-sources" role="group" aria-label="Filtrer par catalogue">
+        <div class="catalog-sources" role="group" aria-label="Filtrer par site de recettes">
           <button
             v-for="src in SOURCES"
             :key="src.id"
             type="button"
             class="catalog-source-pill"
-            :class="{ 'is-active': catalogSource === src.id }"
+            :class="{
+              'is-active': catalogSource === src.id,
+              'is-failed': src.id !== 'all' && statusBySource.get(src.id)?.ok === false,
+            }"
             :aria-pressed="catalogSource === src.id"
-            @click="catalogSource = src.id"
+            @click="selectSourcePill(src.id)"
           >
-            {{ src.label }}
+            <span>{{ src.label }}</span>
+            <span v-if="src.id === 'all' && hasSearched" class="catalog-source-pill__badge">
+              {{ catalogItems.length }}
+            </span>
+            <span
+              v-else-if="src.id !== 'all' && statusBySource.has(src.id)"
+              class="catalog-source-pill__badge"
+            >
+              {{ statusBySource.get(src.id)?.ok ? statusBySource.get(src.id)?.count : '!' }}
+            </span>
           </button>
         </div>
 
         <p v-if="catalogError" class="import-error" role="alert">Erreur : {{ catalogError }}</p>
 
-        <div v-if="catalogStatuses.length" class="catalog-statuses" role="status">
-          <span
-            v-for="st in catalogStatuses"
-            :key="st.source"
-            class="catalog-status-chip"
-            :class="{ 'is-failed': !st.ok }"
-          >
-            {{ st.label }} : {{ st.ok ? `${st.count} résultat(s)` : 'indisponible' }}
-          </span>
+        <div
+          v-if="hasSearched && catalogItems.length > 0"
+          class="catalog-filters-panel"
+          role="group"
+          aria-label="Filtres culinaires"
+        >
+          <div class="catalog-filters-row">
+            <div class="catalog-meal-chips" role="group" aria-label="Type de plat">
+              <button
+                v-for="opt in MEAL_TYPE_OPTIONS"
+                :key="opt.id"
+                type="button"
+                class="catalog-filter-chip"
+                :class="{ 'is-active': catalogMealType === opt.id }"
+                :aria-pressed="catalogMealType === opt.id"
+                @click="catalogMealType = opt.id"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+          </div>
+
+          <div class="catalog-filters-row">
+            <button
+              type="button"
+              class="catalog-filter-chip"
+              :class="{ 'is-active': catalogVegetarianOnly }"
+              :aria-pressed="catalogVegetarianOnly"
+              @click="catalogVegetarianOnly = !catalogVegetarianOnly"
+            >
+              Végétarien
+            </button>
+            <button
+              type="button"
+              class="catalog-filter-chip"
+              :class="{ 'is-active': catalogMaxMinutes === 25 }"
+              :aria-pressed="catalogMaxMinutes === 25"
+              @click="catalogMaxMinutes = catalogMaxMinutes === 25 ? null : 25"
+            >
+              Express ≤ 25 min
+            </button>
+            <button
+              type="button"
+              class="catalog-filter-chip"
+              :class="{ 'is-active': catalogLightOnly }"
+              :aria-pressed="catalogLightOnly"
+              @click="catalogLightOnly = !catalogLightOnly"
+            >
+              Léger ≤ 500 kcal
+            </button>
+            <button
+              type="button"
+              class="catalog-filter-chip"
+              :class="{ 'is-active': catalogWithImageOnly }"
+              :aria-pressed="catalogWithImageOnly"
+              @click="catalogWithImageOnly = !catalogWithImageOnly"
+            >
+              Avec photo
+            </button>
+          </div>
+
+          <div class="catalog-filters-row catalog-filters-row--controls">
+            <div class="catalog-filters-bar__group">
+              <label for="catalog-max-minutes">Durée max</label>
+              <select id="catalog-max-minutes" v-model="catalogMaxMinutes">
+                <option :value="null">Toutes</option>
+                <option :value="15">≤ 15 min</option>
+                <option :value="25">≤ 25 min</option>
+                <option :value="30">≤ 30 min</option>
+                <option :value="45">≤ 45 min</option>
+                <option :value="60">≤ 1 h</option>
+              </select>
+            </div>
+
+            <div class="catalog-filters-bar__group">
+              <label for="catalog-exclude">Sans</label>
+              <input
+                id="catalog-exclude"
+                v-model="catalogExcludeInput"
+                type="search"
+                class="catalog-exclude-input"
+                placeholder="ex. porc, coriandre…"
+              />
+            </div>
+
+            <div class="catalog-filters-bar__group">
+              <label for="catalog-sort">Tri</label>
+              <select id="catalog-sort" v-model="catalogSort">
+                <option value="relevance">Pertinence</option>
+                <option value="time">Plus rapides</option>
+                <option value="calories">Moins caloriques</option>
+                <option value="title">Nom A–Z</option>
+              </select>
+            </div>
+
+            <button
+              v-if="activeFilterCount > 0"
+              type="button"
+              class="catalog-reset-btn"
+              @click="resetCatalogFilters"
+            >
+              Réinitialiser ({{ activeFilterCount }})
+            </button>
+
+            <span class="catalog-filters-bar__count">
+              {{ filteredCatalogItems.length }} / {{ catalogItems.length }} recette(s)
+            </span>
+          </div>
         </div>
 
         <div v-if="catalogLoading" class="import-empty" role="status">
           Recherche en cours sur les catalogues sélectionnés…
         </div>
 
-        <div v-else-if="hasSearched && catalogItems.length === 0" class="import-empty">
-          Aucune recette trouvée pour « {{ catalogQuery }} ». Essayez un autre mot-clé ou importez
-          directement un lien.
+        <div v-else-if="hasSearched && filteredCatalogItems.length === 0" class="import-empty">
+          <template v-if="catalogItems.length > 0">
+            Aucun résultat ne correspond à vos filtres. Élargissez vos critères ou réinitialisez.
+          </template>
+          <template v-else>
+            Aucune recette trouvée pour « {{ catalogQuery }} ». Essayez un autre mot-clé ou importez
+            directement un lien.
+          </template>
         </div>
 
-        <div v-else-if="catalogItems.length" class="catalog-grid">
-          <RecipeCard
-            v-for="item in catalogItems"
-            :key="item.url"
-            :title="item.title"
-            :source-label="item.sourceLabel"
-            :image-url="item.imageUrl"
-            :description="item.description ?? null"
-            :total-minutes="item.totalMinutes ?? null"
-            :calories-kcal="item.caloriesKcal ?? null"
-            @open="openCatalogPreview(item)"
-          >
-            <template #overlay>
-              <a
-                class="catalog-ext-link"
-                :href="item.url"
-                target="_blank"
-                rel="noopener noreferrer"
-                :aria-label="`Ouvrir ${item.title} sur ${item.sourceLabel}`"
-              >
-                <ExternalLink :size="16" aria-hidden="true" />
-              </a>
-            </template>
-            <template #footer>
-              <Button
-                type="button"
-                variant="secondary"
-                class="catalog-import-btn"
-                :loading="importingUrl === item.url"
-                :disabled="importingUrl !== null && importingUrl !== item.url"
-                @click="importFromCatalog(item)"
-              >
-                <Download :size="16" aria-hidden="true" />
-                Importer la recette
-              </Button>
-            </template>
-          </RecipeCard>
-        </div>
+        <template v-else-if="visibleCatalogItems.length">
+          <div class="catalog-grid">
+            <RecipeCard
+              v-for="item in visibleCatalogItems"
+              :key="item.url"
+              :title="item.title"
+              :source-label="item.sourceLabel"
+              :image-url="item.imageUrl"
+              :description="item.description ?? null"
+              :total-minutes="item.totalMinutes ?? null"
+              :calories-kcal="item.caloriesKcal ?? null"
+              @open="openCatalogPreview(item)"
+            >
+              <template #overlay>
+                <a
+                  class="catalog-ext-link"
+                  :href="item.url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  :aria-label="`Ouvrir ${item.title} sur ${item.sourceLabel}`"
+                >
+                  <ExternalLink :size="16" aria-hidden="true" />
+                </a>
+              </template>
+              <template #footer>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  class="catalog-import-btn"
+                  :loading="importingUrl === item.url"
+                  :disabled="importingUrl !== null && importingUrl !== item.url"
+                  @click="importFromCatalog(item)"
+                >
+                  <Download :size="16" aria-hidden="true" />
+                  Importer la recette
+                </Button>
+              </template>
+            </RecipeCard>
+          </div>
+          <div v-if="filteredCatalogItems.length > visibleLimit" class="catalog-load-more">
+            <Button type="button" variant="secondary" @click="visibleLimit += 24">
+              Afficher plus de recettes ({{ filteredCatalogItems.length - visibleLimit }} restantes)
+            </Button>
+          </div>
+        </template>
       </TabsContent>
 
       <TabsContent value="url" class="import-panel">
@@ -634,6 +927,136 @@ async function importFromCatalog(item: ExternalCatalogItem) {
   font-size: var(--q-type-metadata);
   font-weight: 700;
   cursor: pointer;
+}
+
+.catalog-source-pill__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.35rem;
+  padding: 0 0.3rem;
+  border-radius: var(--q-radius-control);
+  background: var(--q-sage);
+  color: var(--q-forest);
+  font-size: var(--q-type-metadata);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.catalog-source-pill.is-active .catalog-source-pill__badge {
+  background: var(--q-shoot);
+  color: var(--q-forest);
+}
+
+.catalog-source-pill.is-failed {
+  border-color: var(--q-tomato);
+}
+
+.catalog-filters-panel {
+  display: grid;
+  gap: var(--q-space-3);
+  padding: var(--q-space-4);
+  border: 1px solid var(--q-leaf);
+  border-radius: var(--q-radius-card);
+  background: var(--q-peach);
+  color: var(--q-forest);
+  font-size: var(--q-type-body-small);
+}
+
+.catalog-filters-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--q-space-2);
+}
+
+.catalog-filters-row--controls {
+  padding-top: var(--q-space-2);
+  border-top: 1px solid var(--q-sage);
+  gap: var(--q-space-3);
+}
+
+.catalog-meal-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--q-space-2);
+}
+
+.catalog-filter-chip {
+  min-height: 2.25rem;
+  padding: 0 var(--q-space-3);
+  border: 1px solid var(--q-leaf);
+  border-radius: var(--q-radius-control);
+  background: var(--q-sage);
+  color: var(--q-forest);
+  font-family: var(--q-font-display);
+  font-size: var(--q-type-metadata);
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color var(--q-duration-fast) var(--q-ease-standard);
+}
+
+.catalog-filter-chip:hover {
+  background: var(--q-shoot);
+}
+
+.catalog-filter-chip.is-active {
+  background: var(--q-forest);
+  border-color: var(--q-forest);
+  color: var(--q-peach);
+}
+
+.catalog-filters-bar__group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--q-space-2);
+  font-weight: 700;
+}
+
+.catalog-filters-bar__group select,
+.catalog-exclude-input {
+  min-height: 2.25rem;
+  padding: 0 var(--q-space-2);
+  border: 1px solid var(--q-leaf);
+  border-radius: var(--q-radius-control);
+  background: var(--q-sage);
+  color: var(--q-forest);
+  font-size: var(--q-type-body-small);
+  font-weight: 600;
+}
+
+.catalog-exclude-input {
+  width: 11.5rem;
+}
+
+.catalog-reset-btn {
+  min-height: 2.25rem;
+  padding: 0 var(--q-space-3);
+  border: 1px solid var(--q-terracotta);
+  border-radius: var(--q-radius-control);
+  background: var(--q-sage);
+  color: var(--q-forest);
+  font-size: var(--q-type-metadata);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.catalog-reset-btn:hover {
+  background: var(--q-shoot);
+}
+
+.catalog-filters-bar__count {
+  margin-left: auto;
+  color: var(--q-leaf);
+  font-size: var(--q-type-metadata);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.catalog-load-more {
+  display: flex;
+  justify-content: center;
+  padding-top: var(--q-space-2);
 }
 .import-external-link:hover {
   color: var(--q-leaf);

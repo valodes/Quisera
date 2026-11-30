@@ -119,8 +119,12 @@ export function parseIsoDurationMinutes(value: unknown): number | null {
   if (!trimmed) return null
 
   if (/^P/i.test(trimmed)) {
+    // Fix malformed recipe durations like "P70M" or "P1H30M" (missing "T" separator on sites like Régal)
+    const normalizedIso = /^P\d+[HMS]/i.test(trimmed)
+      ? `PT${trimmed.slice(1).toUpperCase()}`
+      : trimmed.toUpperCase()
     try {
-      const d = parseIsoDuration(trimmed.toUpperCase())
+      const d = parseIsoDuration(normalizedIso)
       const totalMinutes =
         (d.years ?? 0) * 525_600 +
         (d.months ?? 0) * 43_200 +
@@ -605,13 +609,64 @@ export async function importRecipeFromUrl(
   const html = (await response.text()).slice(0, MAX_HTML_BYTES)
   const finalUrl = response.url || currentUrl.toString()
 
-  const extracted = extractSchemaOrgRecipe(html, finalUrl)
-  if (!extracted) {
+  function enrichRegalDomFallback(
+    rawHtml: string,
+    draft: ImportedRecipeDraft,
+  ): ImportedRecipeDraft {
+    const $ = cheerio.load(rawHtml)
+    let ingredients = draft.ingredients
+    let steps = draft.steps
+
+    if (ingredients.length === 0) {
+      const domIngredients: ImportedIngredient[] = []
+      $('ul[data-pw="ingredients"] > li').each((_, el) => {
+        const text = $(el).text().replace(/\s+/g, ' ').trim()
+        if (!text) return
+        // Regal often renders "courge 500 g" (name before quantity); reorder when trailing qty detected
+        const trailingQty =
+          /^(.+?)\s+(\d+(?:[.,/]\d+)?(?:\s*(?:kg|g|gr|mg|ml|cl|dl|l|c\.?\s*à\s*[sc]\.?|pincée?s?|gousses?|brins?|feuilles?|tranches?|boîtes?))?)$/i.exec(
+            text,
+          )
+        const normalizedLine = trailingQty ? `${trailingQty[2]} ${trailingQty[1]}` : text
+        const parsed = parseFrenchIngredient(normalizedLine)
+        if (parsed.name) domIngredients.push(parsed)
+      })
+      if (domIngredients.length > 0) ingredients = domIngredients
+    }
+
+    if (steps.length === 0) {
+      const domSteps: string[] = []
+      $('[data-pw="recipeContainer"] [data-recipe-target="description"]').each((_, el) => {
+        const text = $(el).text().replace(/\s+/g, ' ').trim()
+        if (text.length >= 6) domSteps.push(text)
+      })
+      if (domSteps.length > 0) steps = domSteps
+    }
+
+    return {
+      ...draft,
+      ingredients,
+      steps,
+      strategy:
+        ingredients !== draft.ingredients || steps !== draft.steps
+          ? 'site-adapter'
+          : draft.strategy,
+    }
+  }
+
+  const extractedRaw = extractSchemaOrgRecipe(html, finalUrl)
+  if (!extractedRaw) {
     throw new RecipeImportError(
       'Aucune donnée recette structurée (schema.org/Recipe) n’a été trouvée sur cette page. Vous pouvez la créer manuellement.',
       422,
     )
   }
+
+  const extracted =
+    /(?:^|\.)regal\.fr$/i.test(extractedRaw.sourceHost) &&
+    (extractedRaw.ingredients.length === 0 || extractedRaw.steps.length === 0)
+      ? enrichRegalDomFallback(html, extractedRaw)
+      : extractedRaw
 
   if (extracted.ingredients.length === 0 || extracted.steps.length === 0) {
     throw new RecipeImportError(

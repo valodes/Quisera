@@ -60,7 +60,22 @@ export function deleteRecipe(id: string) {
   return request<void>(`/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
-export type CatalogSourceId = 'all' | 'jow' | 'marmiton' | '750g' | 'cuisineaz' | 'hervecuisine'
+export type CatalogSourceId =
+  | 'all'
+  | 'jow'
+  | 'marmiton'
+  | '750g'
+  | 'cuisineaz'
+  | 'hervecuisine'
+  | 'journaldesfemmes'
+  | 'ricardo'
+  | 'regal'
+  | 'odelices'
+  | 'ptitchef'
+  | 'lesfoodies'
+  | 'chefsimon'
+
+export type CatalogSearchSort = 'relevance' | 'time' | 'title'
 
 export type ExternalCatalogItem = {
   source: Exclude<CatalogSourceId, 'all'>
@@ -103,8 +118,15 @@ export type ImportedRecipeDraft = {
   strategy: 'site-adapter' | 'schema-org'
 }
 
-export function searchExternalCatalog(q: string, source: CatalogSourceId = 'all') {
+export function searchExternalCatalog(
+  q: string,
+  source: CatalogSourceId = 'all',
+  options?: { maxMinutes?: number | null; withImageOnly?: boolean; sort?: CatalogSearchSort },
+) {
   const query = new URLSearchParams({ q, source })
+  if (options?.maxMinutes) query.set('maxMinutes', String(options.maxMinutes))
+  if (options?.withImageOnly) query.set('withImageOnly', 'true')
+  if (options?.sort && options.sort !== 'relevance') query.set('sort', options.sort)
   return request<{
     items: ExternalCatalogItem[]
     sourceStatuses: CatalogSourceStatus[]

@@ -623,8 +623,28 @@ export function createRecipeRoutes(
       .object({
         q: z.string().trim().min(2, 'Saisissez au moins 2 caractères.').max(100),
         source: z
-          .enum(['all', 'jow', 'marmiton', '750g', 'cuisineaz', 'hervecuisine'])
+          .enum([
+            'all',
+            'jow',
+            'marmiton',
+            '750g',
+            'cuisineaz',
+            'hervecuisine',
+            'journaldesfemmes',
+            'ricardo',
+            'regal',
+            'odelices',
+            'ptitchef',
+            'lesfoodies',
+            'chefsimon',
+          ])
           .default('all'),
+        maxMinutes: z.coerce.number().int().min(5).max(360).optional(),
+        withImageOnly: z
+          .enum(['true', 'false'])
+          .transform((val) => val === 'true')
+          .optional(),
+        sort: z.enum(['relevance', 'time', 'title']).default('relevance'),
       })
       .safeParse(context.req.query())
     if (!parsed.success) {
@@ -633,7 +653,13 @@ export function createRecipeRoutes(
     const results = await searchExternalCatalog(
       parsed.data.source,
       parsed.data.q,
-      parsed.data.source === 'all' ? 6 : 16,
+      parsed.data.source === 'all' ? 12 : 30,
+      fetch,
+      {
+        maxMinutes: parsed.data.maxMinutes,
+        withImageOnly: parsed.data.withImageOnly,
+        sort: parsed.data.sort,
+      },
     )
     return context.json(results)
   })
