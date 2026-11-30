@@ -6,9 +6,12 @@ import {
   ArrowRight,
   CalendarClock,
   Globe,
+  GripVertical,
   Minus,
   Plus,
   Refrigerator,
+  ScanBarcode,
+  Search,
   Snowflake,
   Trash2,
   UtensilsCrossed,
@@ -20,6 +23,7 @@ import Button from '@/components/ui/Button.vue'
 import { useToast } from '@/components/ui/toast'
 import {
   addFridgeItem,
+  addFridgeItemsBatch,
   deleteFridgeItem,
   getFridgeRecipeMatches,
   listFridgeItems,
@@ -42,16 +46,36 @@ import { queryClient, queryKeys } from '@/lib/query'
 const FridgeWebDiscoverModal = defineAsyncComponent(
   () => import('@/components/fridge/FridgeWebDiscoverModal.vue'),
 )
+const FridgeBarcodeModal = defineAsyncComponent(
+  () => import('@/components/fridge/FridgeBarcodeModal.vue'),
+)
+
+const EXPRESS_PRESETS: ReadonlyArray<{ label: string; input: string; zone: FridgeZone }> = [
+  { label: 'Œufs (6)', input: '6 œufs', zone: 'fridge' },
+  { label: 'Tomates', input: '3 tomates', zone: 'fridge' },
+  { label: 'Crème fraîche', input: '1 pot de crème fraîche', zone: 'fridge' },
+  { label: 'Lait', input: '1 L de lait', zone: 'fridge' },
+  { label: 'Beurre', input: '250g de beurre', zone: 'fridge' },
+  { label: 'Poulet', input: '300g de poulet', zone: 'fridge' },
+  { label: 'Oignons', input: '3 oignons', zone: 'pantry' },
+  { label: 'Carottes', input: '4 carottes', zone: 'fridge' },
+  { label: 'Citron', input: '2 citrons', zone: 'fridge' },
+  { label: 'Fromage râpé', input: '1 sachet de fromage râpé', zone: 'fridge' },
+]
 
 const toast = useToast()
 
 const quickInput = ref('')
+const filterQuery = ref('')
 const selectedZone = ref<FridgeZone>('fridge')
 const adding = ref(false)
 const suggestions = ref<string[]>([])
 const showSuggestions = ref(false)
 const webModalOpen = ref(false)
+const scannerModalOpen = ref(false)
 const editingExpiryId = ref<string | null>(null)
+const draggingItemId = ref<string | null>(null)
+const dragOverZone = ref<FridgeZone | null>(null)
 let suggestTimer: ReturnType<typeof setTimeout> | null = null
 
 const {
@@ -65,6 +89,12 @@ const {
 
 const items = computed(() => itemsData.value ?? [])
 
+const filteredItems = computed(() => {
+  const q = filterQuery.value.trim().toLowerCase()
+  if (!q) return items.value
+  return items.value.filter((item) => item.name.toLowerCase().includes(q))
+})
+
 const { data: matchesData } = useQuery({
   queryKey: computed(() => queryKeys.fridgeMatches(false)),
   queryFn: () => getFridgeRecipeMatches({ includeStaples: false }),
@@ -75,7 +105,6 @@ const readyCount = computed(
   () => (matchesData.value?.matches ?? []).filter((m) => m.bucket === 'ready').length,
 )
 const totalMatchCount = computed(() => matchesData.value?.matches.length ?? 0)
-
 const today = computed(() => todayCivilDate())
 
 const urgentItems = computed(() =>
@@ -85,17 +114,28 @@ const urgentItems = computed(() =>
   }),
 )
 
-const groupedByZone = computed(() => groupFridgeItemsByZone(items.value))
+const groupedByZone = computed(() => groupFridgeItemsByZone(filteredItems.value))
+
+const parsedBatchTokens = computed(() =>
+  quickInput.value
+    .split(/[,;\n]+/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0),
+)
 
 watch(quickInput, (value) => {
   if (suggestTimer) clearTimeout(suggestTimer)
-  const trimmed = value.trim()
-  // Extract trailing alphabetic phrase when user types "3 tom..."
-  const namePart = trimmed.replace(
+  // Autocomplete on the last segment when typing comma-separated burst inputs
+  const lastSegment =
+    value
+      .split(/[,;\n]+/)
+      .at(-1)
+      ?.trim() ?? ''
+  const namePart = lastSegment.replace(
     /^\d+(?:[.,]\d+)?\s*(?:[a-zA-ZÀ-ÿ]+\s+)?(?:de\s+|du\s+|des\s+|d['’]\s*)?/i,
     '',
   )
-  const query = namePart.length >= 2 ? namePart : trimmed
+  const query = namePart.length >= 2 ? namePart : lastSegment
   if (query.length < 2) {
     suggestions.value = []
     return
@@ -107,17 +147,30 @@ watch(quickInput, (value) => {
     } catch {
       suggestions.value = []
     }
-  }, 180)
+  }, 150)
 })
 
 function applySuggestion(suggestion: string) {
+  const parts = quickInput.value.split(/[,;\n]+/)
+  const lastRaw = parts.pop()?.trim() ?? ''
   const prefixMatch =
-    /^(\d+(?:[.,]\d+)?\s*(?:[a-zA-ZÀ-ÿ]+\s+)?(?:de\s+|du\s+|des\s+|d['’]\s*)?)/i.exec(
-      quickInput.value.trim(),
-    )
-  quickInput.value = prefixMatch ? `${prefixMatch[1]}${suggestion.toLowerCase()}` : suggestion
+    /^(\d+(?:[.,]\d+)?\s*(?:[a-zA-ZÀ-ÿ]+\s+)?(?:de\s+|du\s+|des\s+|d['’]\s*)?)/i.exec(lastRaw)
+  const completed = prefixMatch ? `${prefixMatch[1]}${suggestion.toLowerCase()}` : suggestion
+  parts.push(completed)
+  quickInput.value = parts
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .join(', ')
   showSuggestions.value = false
-  void submitQuickAdd()
+  if (parsedBatchTokens.value.length === 1) {
+    void submitQuickAdd()
+  }
+}
+
+function setOptimisticItems(updater: (current: FridgeItem[]) => FridgeItem[]) {
+  const previous = queryClient.getQueryData<FridgeItem[]>(queryKeys.fridgeItems) ?? []
+  queryClient.setQueryData<FridgeItem[]>(queryKeys.fridgeItems, updater(previous))
+  return previous
 }
 
 async function invalidateFridge() {
@@ -125,68 +178,134 @@ async function invalidateFridge() {
 }
 
 async function submitQuickAdd() {
-  const value = quickInput.value.trim()
-  if (!value || adding.value) return
+  const tokens = parsedBatchTokens.value
+  if (tokens.length === 0 || adding.value) return
   adding.value = true
   showSuggestions.value = false
+  const rawBackup = quickInput.value
+  quickInput.value = ''
+  suggestions.value = []
+
   try {
-    const res = await addFridgeItem({ input: value, zone: selectedZone.value })
-    quickInput.value = ''
-    suggestions.value = []
-    await invalidateFridge()
-    if (res.merged) {
-      toast.success(
-        `« ${res.item.name} » mis à jour (${res.item.quantity ?? ''}${res.item.unit ? ` ${res.item.unit}` : ''}).`,
-      )
+    if (tokens.length > 1) {
+      const res = await addFridgeItemsBatch(tokens, selectedZone.value)
+      await invalidateFridge()
+      toast.success(`${res.items.length} ingrédients ajoutés au stock.`)
+    } else {
+      const res = await addFridgeItem({ input: tokens[0]!, zone: selectedZone.value })
+      await invalidateFridge()
+      if (res.merged) {
+        toast.success(
+          `« ${res.item.name} » mis à jour (${res.item.quantity ?? ''}${res.item.unit ? ` ${res.item.unit}` : ''}).`,
+        )
+      }
     }
   } catch (cause) {
+    quickInput.value = rawBackup
     toast.error(cause instanceof Error ? cause.message : 'Impossible d’ajouter cet ingrédient.')
   } finally {
     adding.value = false
   }
 }
 
+async function quickAddPreset(preset: { label: string; input: string; zone: FridgeZone }) {
+  try {
+    const res = await addFridgeItem({ input: preset.input, zone: preset.zone })
+    await invalidateFridge()
+    toast.success(`« ${res.item.name} » ajouté.`)
+  } catch (cause) {
+    toast.error(cause instanceof Error ? cause.message : 'Ajout impossible.')
+  }
+}
+
 async function stepQuantity(item: FridgeItem, delta: 1 | -1) {
   const nextQty = adjustFridgeQuantity(item.quantity, delta, item.unit)
+  const shouldDelete = nextQty === null && delta < 0 && item.quantity !== null
+  const previous = setOptimisticItems((current) =>
+    shouldDelete
+      ? current.filter((entry) => entry.id !== item.id)
+      : current.map((entry) => (entry.id === item.id ? { ...entry, quantity: nextQty } : entry)),
+  )
   try {
-    if (nextQty === null && delta < 0 && item.quantity !== null) {
+    if (shouldDelete) {
       await deleteFridgeItem(item.id)
     } else {
       await updateFridgeItem(item.id, { quantity: nextQty })
     }
     await invalidateFridge()
   } catch (cause) {
+    queryClient.setQueryData(queryKeys.fridgeItems, previous)
     toast.error(cause instanceof Error ? cause.message : 'Mise à jour impossible.')
   }
 }
 
 async function setExpiry(item: FridgeItem, expiresOn: string | null) {
   editingExpiryId.value = null
+  const previous = setOptimisticItems((current) =>
+    current.map((entry) => (entry.id === item.id ? { ...entry, expiresOn } : entry)),
+  )
   try {
     await updateFridgeItem(item.id, { expiresOn })
     await invalidateFridge()
   } catch (cause) {
+    queryClient.setQueryData(queryKeys.fridgeItems, previous)
     toast.error(cause instanceof Error ? cause.message : 'Date non enregistrée.')
   }
 }
 
 async function moveZone(item: FridgeItem, zone: FridgeZone) {
   if (item.zone === zone) return
+  const previous = setOptimisticItems((current) =>
+    current.map((entry) => (entry.id === item.id ? { ...entry, zone } : entry)),
+  )
   try {
     await updateFridgeItem(item.id, { zone })
     await invalidateFridge()
   } catch (cause) {
+    queryClient.setQueryData(queryKeys.fridgeItems, previous)
     toast.error(cause instanceof Error ? cause.message : 'Déplacement impossible.')
   }
 }
 
 async function removeItem(item: FridgeItem) {
+  const previous = setOptimisticItems((current) => current.filter((entry) => entry.id !== item.id))
   try {
     await deleteFridgeItem(item.id)
     await invalidateFridge()
   } catch (cause) {
+    queryClient.setQueryData(queryKeys.fridgeItems, previous)
     toast.error(cause instanceof Error ? cause.message : 'Suppression impossible.')
   }
+}
+
+function onDragStart(item: FridgeItem, event: DragEvent) {
+  draggingItemId.value = item.id
+  event.dataTransfer?.setData('text/plain', item.id)
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+  }
+}
+
+function onDragOverZone(zone: FridgeZone, event: DragEvent) {
+  event.preventDefault()
+  dragOverZone.value = zone
+}
+
+function onDropOnZone(zone: FridgeZone, event: DragEvent) {
+  event.preventDefault()
+  const id = event.dataTransfer?.getData('text/plain') || draggingItemId.value
+  draggingItemId.value = null
+  dragOverZone.value = null
+  if (!id) return
+  const item = items.value.find((entry) => entry.id === id)
+  if (item && item.zone !== zone) {
+    void moveZone(item, zone)
+  }
+}
+
+function onDragEnd() {
+  draggingItemId.value = null
+  dragOverZone.value = null
 }
 </script>
 
@@ -194,11 +313,10 @@ async function removeItem(item: FridgeItem) {
   <section class="frigo-page">
     <header class="frigo-hero">
       <div class="frigo-hero__text">
-        <p class="frigo-hero__eyebrow">Stock du foyer</p>
         <h1>Frigo &amp; placard</h1>
         <p class="frigo-hero__lead">
-          Tapez simplement <strong>« 3 tomates »</strong> ou <strong>« 250g de poulet »</strong>
-          pour valider en un clic, puis retrouvez instantanément les recettes faisables.
+          Saisissez un ou plusieurs produits séparés par des virgules, scannez un code-barres ou
+          glissez vos aliments d’une zone à l’autre.
         </p>
       </div>
       <div class="frigo-hero__actions">
@@ -225,37 +343,44 @@ async function removeItem(item: FridgeItem) {
           @click="webModalOpen = true"
         >
           <Globe :size="16" aria-hidden="true" />
-          Chercher sur le web
+          Idées web
         </Button>
       </div>
     </header>
 
-    <form class="frigo-quick-add" @submit.prevent="submitQuickAdd">
-      <div class="frigo-quick-add__zones" role="radiogroup" aria-label="Zone de rangement">
-        <button
-          v-for="zone in FRIDGE_ZONES"
-          :key="zone.id"
-          type="button"
-          class="frigo-zone-pill"
-          :class="{ 'is-active': selectedZone === zone.id }"
-          :aria-pressed="selectedZone === zone.id"
-          @click="selectedZone = zone.id"
-        >
-          <Refrigerator v-if="zone.id === 'fridge'" :size="15" aria-hidden="true" />
-          <UtensilsCrossed v-else-if="zone.id === 'pantry'" :size="15" aria-hidden="true" />
-          <Snowflake v-else :size="15" aria-hidden="true" />
-          {{ zone.label }}
+    <form class="frigo-command" @submit.prevent="submitQuickAdd">
+      <div class="frigo-command__top">
+        <div class="frigo-command__zones" role="radiogroup" aria-label="Zone de rangement">
+          <button
+            v-for="zone in FRIDGE_ZONES"
+            :key="zone.id"
+            type="button"
+            class="frigo-zone-pill"
+            :class="{ 'is-active': selectedZone === zone.id }"
+            :aria-pressed="selectedZone === zone.id"
+            @click="selectedZone = zone.id"
+          >
+            <Refrigerator v-if="zone.id === 'fridge'" :size="15" aria-hidden="true" />
+            <UtensilsCrossed v-else-if="zone.id === 'pantry'" :size="15" aria-hidden="true" />
+            <Snowflake v-else :size="15" aria-hidden="true" />
+            {{ zone.label }}
+          </button>
+        </div>
+
+        <button type="button" class="frigo-scan-btn" @click="scannerModalOpen = true">
+          <ScanBarcode :size="17" aria-hidden="true" />
+          Scanner code-barres
         </button>
       </div>
 
-      <div class="frigo-quick-add__bar">
-        <div class="frigo-quick-add__input-wrap">
+      <div class="frigo-command__bar">
+        <div class="frigo-command__input-wrap">
           <input
             v-model="quickInput"
             type="text"
-            class="frigo-quick-add__input"
-            placeholder="Ex. 3 tomates, 250g de poulet, crème fraîche…"
-            aria-label="Ajouter un ingrédient au stock"
+            class="frigo-command__input"
+            placeholder="Ex. 3 tomates, 6 œufs, 250g de poulet…"
+            aria-label="Ajouter un ou plusieurs ingrédients au stock"
             autocomplete="off"
             @focus="showSuggestions = suggestions.length > 0"
           />
@@ -272,10 +397,31 @@ async function removeItem(item: FridgeItem) {
             </li>
           </ul>
         </div>
-        <Button type="submit" :loading="adding" :disabled="!quickInput.trim()">
+        <Button type="submit" :loading="adding" :disabled="parsedBatchTokens.length === 0">
           <Plus :size="17" aria-hidden="true" />
-          Ajouter
+          {{ parsedBatchTokens.length > 1 ? `Ajouter (${parsedBatchTokens.length})` : 'Ajouter' }}
         </Button>
+      </div>
+
+      <div v-if="parsedBatchTokens.length > 1" class="frigo-batch-preview" aria-live="polite">
+        <span class="frigo-batch-preview__label">Ajout en rafale :</span>
+        <span v-for="token in parsedBatchTokens" :key="token" class="frigo-batch-chip">
+          {{ token }}
+        </span>
+      </div>
+
+      <div class="frigo-express" aria-label="Ajouts express en un clic">
+        <span class="frigo-express__label">Express :</span>
+        <button
+          v-for="preset in EXPRESS_PRESETS"
+          :key="preset.label"
+          type="button"
+          class="frigo-express__chip"
+          @click="quickAddPreset(preset)"
+        >
+          <Plus :size="12" aria-hidden="true" />
+          {{ preset.label }}
+        </button>
       </div>
     </form>
 
@@ -303,12 +449,22 @@ async function removeItem(item: FridgeItem) {
         </div>
       </section>
 
+      <div v-if="items.length > 6" class="frigo-filter">
+        <Search :size="16" aria-hidden="true" />
+        <input
+          v-model="filterQuery"
+          type="search"
+          placeholder="Filtrer dans mon stock…"
+          aria-label="Filtrer les produits du stock"
+        />
+      </div>
+
       <div v-if="items.length === 0" class="frigo-empty">
         <Refrigerator :size="36" aria-hidden="true" />
         <h2>Votre frigo est encore vide</h2>
         <p>
-          Ajoutez vos premiers ingrédients ci-dessus (ex. <em>« 3 tomates »</em>,
-          <em>« 6 œufs »</em>) pour débloquer les idées de recettes adaptées.
+          Tapez plusieurs ingrédients d’un coup (<em>« 3 tomates, 6 œufs, crème fraîche »</em>),
+          cliquez sur un raccourci express ou scannez un produit.
         </p>
       </div>
 
@@ -317,7 +473,11 @@ async function removeItem(item: FridgeItem) {
           v-for="zone in FRIDGE_ZONES"
           :key="zone.id"
           class="frigo-zone-card"
+          :class="{ 'is-drop-target': dragOverZone === zone.id }"
           :aria-label="zone.label"
+          @dragover="onDragOverZone(zone.id, $event)"
+          @dragleave="dragOverZone = dragOverZone === zone.id ? null : dragOverZone"
+          @drop="onDropOnZone(zone.id, $event)"
         >
           <header class="frigo-zone-card__head">
             <h2>
@@ -330,13 +490,29 @@ async function removeItem(item: FridgeItem) {
           </header>
 
           <p v-if="groupedByZone[zone.id].length === 0" class="frigo-zone-card__empty">
-            Aucun produit dans {{ zone.label.toLowerCase() }}.
+            {{
+              dragOverZone === zone.id
+                ? `Déposer ici (${zone.label})`
+                : `Aucun produit dans ${zone.label.toLowerCase()}.`
+            }}
           </p>
 
-          <ul v-else class="frigo-list">
-            <li v-for="item in groupedByZone[zone.id]" :key="item.id" class="frigo-item">
+          <TransitionGroup v-else name="frigo-list" tag="ul" class="frigo-list">
+            <li
+              v-for="item in groupedByZone[zone.id]"
+              :key="item.id"
+              class="frigo-item"
+              :class="{
+                'is-dragging': draggingItemId === item.id,
+                [`is-dlc-${expiryUrgency(item.expiresOn, today)}`]: Boolean(item.expiresOn),
+              }"
+              draggable="true"
+              @dragstart="onDragStart(item, $event)"
+              @dragend="onDragEnd"
+            >
               <div class="frigo-item__main">
                 <div class="frigo-item__title">
+                  <GripVertical :size="14" class="frigo-item__grip" aria-hidden="true" />
                   <strong>{{ item.name }}</strong>
                   <span
                     v-if="item.expiresOn"
@@ -433,12 +609,17 @@ async function removeItem(item: FridgeItem) {
                 </button>
               </div>
             </li>
-          </ul>
+          </TransitionGroup>
         </section>
       </div>
     </template>
 
     <FridgeWebDiscoverModal v-if="webModalOpen" v-model:open="webModalOpen" :items="items" />
+    <FridgeBarcodeModal
+      v-if="scannerModalOpen"
+      v-model:open="scannerModalOpen"
+      @added="invalidateFridge"
+    />
   </section>
 </template>
 
@@ -446,7 +627,7 @@ async function removeItem(item: FridgeItem) {
 .frigo-page {
   display: flex;
   flex-direction: column;
-  gap: var(--q-space-5);
+  gap: var(--q-space-6);
 }
 
 .frigo-hero {
@@ -455,15 +636,6 @@ async function removeItem(item: FridgeItem) {
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--q-space-4);
-}
-
-.frigo-hero__eyebrow {
-  margin: 0 0 0.25rem;
-  color: var(--q-terracotta);
-  font-size: var(--q-type-metadata);
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
 .frigo-hero h1 {
@@ -475,8 +647,8 @@ async function removeItem(item: FridgeItem) {
 }
 
 .frigo-hero__lead {
-  margin: 0.4rem 0 0;
-  max-width: 40rem;
+  margin: var(--q-space-2) 0 0;
+  max-width: 44rem;
   color: var(--q-leaf);
   font-size: var(--q-type-body-small);
 }
@@ -493,25 +665,37 @@ async function removeItem(item: FridgeItem) {
   gap: 0.45rem;
   min-height: var(--q-touch-target);
   padding: 0 var(--q-space-4);
-  border-radius: var(--q-radius-pill);
+  border-radius: var(--q-radius-control);
   background: var(--q-forest);
   color: var(--q-peach);
+  font-family: var(--q-font-display);
   font-size: var(--q-type-button);
   font-weight: 700;
   text-decoration: none;
 }
 
-.frigo-quick-add {
-  display: flex;
-  flex-direction: column;
+.frigo-cta-recipes:hover {
+  background: var(--q-leaf);
+}
+
+.frigo-command {
+  display: grid;
   gap: var(--q-space-3);
   padding: var(--q-space-4);
   border-radius: var(--q-radius-card);
   background: var(--q-peach);
-  border: 1px solid var(--q-leaf);
+  border: 1.5px solid var(--q-forest);
 }
 
-.frigo-quick-add__zones {
+.frigo-command__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--q-space-2);
+}
+
+.frigo-command__zones {
   display: flex;
   flex-wrap: wrap;
   gap: var(--q-space-2);
@@ -521,8 +705,9 @@ async function removeItem(item: FridgeItem) {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  padding: 0.35rem 0.8rem;
-  border-radius: var(--q-radius-pill);
+  min-height: 2.25rem;
+  padding: 0 var(--q-space-3);
+  border-radius: var(--q-radius-control);
   border: 1px solid var(--q-leaf);
   background: var(--q-sage);
   color: var(--q-forest);
@@ -537,19 +722,41 @@ async function removeItem(item: FridgeItem) {
   border-color: var(--q-forest);
 }
 
-.frigo-quick-add__bar {
+.frigo-scan-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: var(--q-touch-target);
+  padding: 0 var(--q-space-3);
+  border: 1.5px solid var(--q-forest);
+  border-radius: var(--q-radius-control);
+  background: var(--q-shoot);
+  color: var(--q-forest);
+  font-family: var(--q-font-display);
+  font-size: var(--q-type-body-small);
+  font-weight: 800;
+  cursor: pointer;
+  transition: background-color var(--q-duration-fast) var(--q-ease-standard);
+}
+
+.frigo-scan-btn:hover {
+  background: var(--q-forest);
+  color: var(--q-shoot);
+}
+
+.frigo-command__bar {
   display: flex;
   flex-wrap: wrap;
   gap: var(--q-space-2);
 }
 
-.frigo-quick-add__input-wrap {
+.frigo-command__input-wrap {
   position: relative;
   flex: 1;
   min-width: 15rem;
 }
 
-.frigo-quick-add__input {
+.frigo-command__input {
   width: 100%;
   min-height: var(--q-touch-target);
   padding: 0 var(--q-space-3);
@@ -561,7 +768,7 @@ async function removeItem(item: FridgeItem) {
   font-weight: 500;
 }
 
-.frigo-quick-add__input::placeholder {
+.frigo-command__input::placeholder {
   color: var(--q-leaf);
 }
 
@@ -575,9 +782,9 @@ async function removeItem(item: FridgeItem) {
   padding: 0.3rem;
   list-style: none;
   border-radius: var(--q-radius-control);
-  border: 1px solid var(--q-forest);
+  border: 1.5px solid var(--q-forest);
   background: var(--q-peach);
-  box-shadow: 0 10px 24px rgba(23, 61, 44, 0.16);
+  box-shadow: 0 12px 26px rgba(23, 61, 44, 0.18);
 }
 
 .frigo-suggestions__btn {
@@ -600,6 +807,82 @@ async function removeItem(item: FridgeItem) {
   background: var(--q-shoot);
 }
 
+.frigo-batch-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--q-space-2);
+  padding: var(--q-space-2) var(--q-space-3);
+  border-radius: var(--q-radius-control);
+  background: var(--q-shoot);
+  color: var(--q-forest);
+  font-size: var(--q-type-metadata);
+  font-weight: 700;
+}
+
+.frigo-batch-chip {
+  padding: 0.15rem 0.5rem;
+  border-radius: var(--q-radius-control);
+  background: var(--q-forest);
+  color: var(--q-peach);
+}
+
+.frigo-express {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--q-space-1);
+  padding-top: var(--q-space-2);
+  border-top: 1px solid var(--q-sage);
+}
+
+.frigo-express__label {
+  color: var(--q-leaf);
+  font-size: var(--q-type-metadata);
+  font-weight: 800;
+  margin-right: var(--q-space-1);
+}
+
+.frigo-express__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.25rem 0.55rem;
+  border: 1px solid var(--q-leaf);
+  border-radius: var(--q-radius-control);
+  background: var(--q-sage);
+  color: var(--q-forest);
+  font-size: var(--q-type-metadata);
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color var(--q-duration-fast) var(--q-ease-standard);
+}
+
+.frigo-express__chip:hover {
+  background: var(--q-shoot);
+}
+
+.frigo-filter {
+  display: flex;
+  align-items: center;
+  gap: var(--q-space-2);
+  max-width: 24rem;
+  padding: 0 var(--q-space-3);
+  border: 1px solid var(--q-leaf);
+  border-radius: var(--q-radius-control);
+  background: var(--q-peach);
+  color: var(--q-forest);
+}
+
+.frigo-filter input {
+  width: 100%;
+  min-height: var(--q-touch-target);
+  border: 0;
+  background: transparent;
+  color: var(--q-forest);
+  font-size: var(--q-type-body-small);
+}
+
 .frigo-urgent {
   display: flex;
   flex-direction: column;
@@ -607,14 +890,14 @@ async function removeItem(item: FridgeItem) {
   padding: var(--q-space-3) var(--q-space-4);
   border-radius: var(--q-radius-card);
   background: var(--q-shoot);
-  border: 1px solid var(--q-terracotta);
+  border: 1.5px solid var(--q-terracotta);
 }
 
 .frigo-urgent__head {
   display: flex;
   align-items: center;
   gap: 0.45rem;
-  color: var(--q-terracotta);
+  color: var(--q-forest);
 }
 
 .frigo-urgent__head h2 {
@@ -634,7 +917,7 @@ async function removeItem(item: FridgeItem) {
   align-items: center;
   gap: 0.4rem;
   padding: 0.25rem 0.65rem;
-  border-radius: var(--q-radius-pill);
+  border-radius: var(--q-radius-control);
   background: var(--q-peach);
   border: 1px solid var(--q-terracotta);
   color: var(--q-forest);
@@ -649,7 +932,7 @@ async function removeItem(item: FridgeItem) {
 
 .frigo-zones-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(18.5rem, 1fr));
   gap: var(--q-space-4);
 }
 
@@ -661,6 +944,14 @@ async function removeItem(item: FridgeItem) {
   border-radius: var(--q-radius-card);
   background: var(--q-peach);
   border: 1px solid var(--q-leaf);
+  transition:
+    background-color var(--q-duration-fast) var(--q-ease-standard),
+    border-color var(--q-duration-fast) var(--q-ease-standard);
+}
+
+.frigo-zone-card.is-drop-target {
+  background: var(--q-shoot);
+  border-color: var(--q-forest);
 }
 
 .frigo-zone-card__head {
@@ -676,16 +967,18 @@ async function removeItem(item: FridgeItem) {
   gap: 0.45rem;
   margin: 0;
   color: var(--q-forest);
+  font-family: var(--q-font-display);
   font-size: var(--q-type-h4);
 }
 
 .frigo-zone-card__count {
   padding: 0.15rem 0.55rem;
-  border-radius: var(--q-radius-pill);
+  border-radius: var(--q-radius-control);
   background: var(--q-sage);
   color: var(--q-forest);
   font-size: var(--q-type-metadata);
   font-weight: 800;
+  font-variant-numeric: tabular-nums;
 }
 
 .frigo-zone-card__empty {
@@ -711,6 +1004,24 @@ async function removeItem(item: FridgeItem) {
   border-radius: var(--q-radius-control);
   background: var(--q-sage);
   border: 1px solid var(--q-leaf);
+  cursor: grab;
+}
+
+.frigo-item.is-dragging {
+  opacity: 0.45;
+}
+
+.frigo-item.is-dlc-expired {
+  border-color: var(--q-tomato);
+}
+
+.frigo-item.is-dlc-urgent {
+  border-color: var(--q-terracotta);
+}
+
+.frigo-item__grip {
+  color: var(--q-leaf);
+  flex-shrink: 0;
 }
 
 .frigo-item__main {
@@ -724,14 +1035,14 @@ async function removeItem(item: FridgeItem) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.35rem;
   color: var(--q-forest);
   font-size: var(--q-type-body);
 }
 
 .frigo-dlc-badge {
   padding: 0.1rem 0.45rem;
-  border-radius: var(--q-radius-pill);
+  border-radius: var(--q-radius-control);
   background: var(--q-peach);
   color: var(--q-forest);
   font-size: var(--q-type-metadata);
@@ -740,7 +1051,7 @@ async function removeItem(item: FridgeItem) {
 
 .frigo-dlc-badge.is-urgent {
   background: var(--q-shoot);
-  color: var(--q-terracotta);
+  color: var(--q-forest);
 }
 
 .frigo-dlc-badge.is-expired {
@@ -751,7 +1062,7 @@ async function removeItem(item: FridgeItem) {
 .frigo-item__qty {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.3rem;
   flex-shrink: 0;
 }
 
@@ -775,17 +1086,21 @@ async function removeItem(item: FridgeItem) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: var(--q-radius-pill);
+  width: 2rem;
+  height: 2rem;
+  border-radius: var(--q-radius-control);
   border: 1px solid var(--q-leaf);
   background: var(--q-peach);
   color: var(--q-forest);
   cursor: pointer;
 }
 
+.frigo-icon-btn:hover {
+  background: var(--q-shoot);
+}
+
 .frigo-icon-btn--danger {
-  border-color: var(--q-terracotta);
+  border-color: var(--q-tomato);
   color: var(--q-terracotta);
 }
 
@@ -794,8 +1109,8 @@ async function removeItem(item: FridgeItem) {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  padding: 0.2rem 0.5rem;
-  border-radius: var(--q-radius-pill);
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--q-radius-control);
   border: 1px solid var(--q-leaf);
   background: var(--q-peach);
   color: var(--q-forest);
@@ -814,8 +1129,8 @@ async function removeItem(item: FridgeItem) {
 }
 
 .frigo-dlc-chip {
-  padding: 0.2rem 0.55rem;
-  border-radius: var(--q-radius-pill);
+  padding: 0.25rem 0.55rem;
+  border-radius: var(--q-radius-control);
   border: 1px solid var(--q-forest);
   background: var(--q-shoot);
   color: var(--q-forest);
@@ -827,7 +1142,7 @@ async function removeItem(item: FridgeItem) {
 .frigo-dlc-chip--clear {
   background: var(--q-peach);
   border-color: var(--q-terracotta);
-  color: var(--q-terracotta);
+  color: var(--q-forest);
 }
 
 .frigo-dlc-input {
@@ -844,7 +1159,7 @@ async function removeItem(item: FridgeItem) {
   flex-direction: column;
   align-items: center;
   gap: var(--q-space-2);
-  padding: var(--q-space-7) var(--q-space-4);
+  padding: var(--q-space-8) var(--q-space-4);
   border-radius: var(--q-radius-card);
   border: 1px dashed var(--q-leaf);
   background: var(--q-peach);
@@ -867,7 +1182,29 @@ async function removeItem(item: FridgeItem) {
   border-radius: var(--q-radius-control);
   border: 1px solid var(--q-tomato);
   background: var(--q-peach);
-  color: var(--q-terracotta);
-  font-weight: 600;
+  color: var(--q-forest);
+  font-weight: 700;
+}
+
+.frigo-list-move,
+.frigo-list-enter-active,
+.frigo-list-leave-active {
+  transition:
+    transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 180ms ease;
+}
+
+.frigo-list-enter-from,
+.frigo-list-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frigo-list-move,
+  .frigo-list-enter-active,
+  .frigo-list-leave-active {
+    transition: none;
+  }
 }
 </style>

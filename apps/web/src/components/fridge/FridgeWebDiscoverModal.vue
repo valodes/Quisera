@@ -205,7 +205,7 @@ async function runDiscover() {
   align-items: center;
   gap: 0.35rem;
   padding: 0.4rem 0.75rem;
-  border-radius: var(--q-radius-pill);
+  border-radius: var(--q-radius-control);
   border: 1px solid var(--q-leaf);
   background: var(--q-sage);
   color: var(--q-forest);
@@ -308,7 +308,7 @@ async function runDiscover() {
   align-items: center;
   gap: 0.25rem;
   padding: 0.12rem 0.5rem;
-  border-radius: var(--q-radius-pill);
+  border-radius: var(--q-radius-control);
   background: var(--q-sage);
   color: var(--q-forest);
   font-size: var(--q-type-metadata);
@@ -317,7 +317,7 @@ async function runDiscover() {
 
 .web-discover__match-pill {
   padding: 0.12rem 0.5rem;
-  border-radius: var(--q-radius-pill);
+  border-radius: var(--q-radius-control);
   background: var(--q-shoot);
   color: var(--q-forest);
   font-size: var(--q-type-metadata);
@@ -337,7 +337,7 @@ async function runDiscover() {
   align-items: center;
   gap: 0.3rem;
   padding: 0.3rem 0.7rem;
-  border-radius: var(--q-radius-pill);
+  border-radius: var(--q-radius-control);
   background: var(--q-forest);
   color: var(--q-peach);
   font-size: var(--q-type-metadata);

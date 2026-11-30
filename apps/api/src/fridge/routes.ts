@@ -22,13 +22,14 @@ const civilDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date invalide (
 const createFridgeItemSchema = z
   .object({
     input: z.string().trim().min(1).max(160).optional(),
+    inputs: z.array(z.string().trim().min(1).max(160)).min(1).max(20).optional(),
     name: z.string().trim().min(1).max(120).optional(),
     quantity: z.string().trim().max(32).nullable().optional(),
     unit: z.string().trim().max(32).nullable().optional(),
     zone: fridgeZoneSchema.default('fridge'),
     expiresOn: civilDateSchema.nullable().optional(),
   })
-  .refine((data) => Boolean(data.input || data.name), {
+  .refine((data) => Boolean(data.input || data.name || (data.inputs && data.inputs.length > 0)), {
     message: 'Un ingrédient est requis.',
   })
 
@@ -40,8 +41,17 @@ const updateFridgeItemSchema = z.object({
   expiresOn: civilDateSchema.nullable().optional(),
 })
 
+export type OffBarcodeProduct = {
+  name: string
+  quantity: string | null
+  unit: string | null
+  zone: 'fridge' | 'pantry' | 'freezer'
+  imageUrl: string | null
+}
+
 export type FridgeRoutesDependencies = {
   fetchOffSuggestions?: (query: string) => Promise<string[]>
+  fetchOffBarcode?: (code: string) => Promise<OffBarcodeProduct | null>
   searchCatalog?: (query: string) => Promise<{ items: ExternalCatalogItem[] }>
   now?: () => Date
 }
@@ -50,6 +60,116 @@ const offSuggestionsCache = new LRUCache<string, string[]>({
   max: 200,
   ttl: 10 * 60 * 1000,
 })
+
+const offBarcodeCache = new LRUCache<string, { product: OffBarcodeProduct | null }>({
+  max: 300,
+  ttl: 60 * 60 * 1000,
+})
+
+function inferZoneFromOffCategories(tags: readonly string[]): 'fridge' | 'pantry' | 'freezer' {
+  const joined = tags.join(' ').toLowerCase()
+  if (
+    joined.includes('frozen') ||
+    joined.includes('surgel') ||
+    joined.includes('ice-cream') ||
+    joined.includes('glace')
+  ) {
+    return 'freezer'
+  }
+  if (
+    joined.includes('pasta') ||
+    joined.includes('pates') ||
+    joined.includes('canned') ||
+    joined.includes('conserve') ||
+    joined.includes('cereal') ||
+    joined.includes('biscuit') ||
+    joined.includes('spread') ||
+    joined.includes('sauce') ||
+    joined.includes('condiment') ||
+    joined.includes('spice') ||
+    joined.includes('epice') ||
+    joined.includes('flour') ||
+    joined.includes('farine') ||
+    joined.includes('rice') ||
+    joined.includes('riz') ||
+    joined.includes('snack') ||
+    joined.includes('chocolate') ||
+    joined.includes('coffee') ||
+    joined.includes('tea') ||
+    joined.includes('oil') ||
+    joined.includes('huile') ||
+    joined.includes('vinegar') ||
+    joined.includes('dry') ||
+    joined.includes('sec')
+  ) {
+    return 'pantry'
+  }
+  return 'fridge'
+}
+
+function parseOffQuantity(raw: string | undefined): {
+  quantity: string | null
+  unit: string | null
+} {
+  if (!raw) return { quantity: null, unit: null }
+  const match = /(\d+(?:[.,]\d+)?)\s*(kg|g|gr|mg|ml|cl|dl|l)\b/i.exec(raw.trim())
+  if (!match) return { quantity: null, unit: null }
+  return {
+    quantity: match[1]!.replace('.', ','),
+    unit: match[2]!.toLowerCase() === 'l' ? 'L' : match[2]!.toLowerCase(),
+  }
+}
+
+async function defaultFetchOffBarcode(code: string): Promise<OffBarcodeProduct | null> {
+  const cached = offBarcodeCache.get(code)
+  if (cached) {
+    return cached.product
+  }
+  const url = `https://fr.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}?fields=product_name,product_name_fr,generic_name_fr,quantity,categories_tags,image_small_url`
+  const response = await fetch(url, {
+    signal: AbortSignal.timeout(3000),
+    headers: {
+      accept: 'application/json',
+      'user-agent': 'Quisera/1.0 (private household app)',
+    },
+  })
+  if (!response.ok) return null
+  const body = (await response.json().catch(() => null)) as {
+    status?: number
+    product?: {
+      product_name_fr?: string
+      product_name?: string
+      generic_name_fr?: string
+      quantity?: string
+      categories_tags?: string[]
+      image_small_url?: string
+    }
+  } | null
+  if (!body || body.status !== 1 || !body.product) {
+    offBarcodeCache.set(code, { product: null })
+    return null
+  }
+  const rawName = (
+    body.product.product_name_fr ||
+    body.product.product_name ||
+    body.product.generic_name_fr ||
+    ''
+  ).trim()
+  if (!rawName) {
+    offBarcodeCache.set(code, { product: null })
+    return null
+  }
+  const { quantity, unit } = parseOffQuantity(body.product.quantity)
+  const product: OffBarcodeProduct = {
+    name: capitalizeSuggestion(rawName),
+    quantity,
+    unit,
+    zone: inferZoneFromOffCategories(body.product.categories_tags ?? []),
+    imageUrl: body.product.image_small_url ?? null,
+  }
+  offBarcodeCache.set(code, { product })
+  return product
+}
 
 async function defaultFetchOffSuggestions(query: string): Promise<string[]> {
   const key = foldFrench(query)
@@ -110,11 +230,82 @@ export function createFridgeRoutes(
 ) {
   const routes = new Hono<ApiHonoEnvironment>()
   const fetchOffSuggestions = deps.fetchOffSuggestions ?? defaultFetchOffSuggestions
+  const fetchOffBarcode = deps.fetchOffBarcode ?? defaultFetchOffBarcode
   const searchCatalog =
     deps.searchCatalog ?? ((query: string) => searchExternalCatalog('all', query, 4))
   const getNow = deps.now ?? (() => new Date())
 
   routes.use('*', requireSession(auth))
+
+  function upsertOneFridgeItem(entry: {
+    name: string
+    quantity: string | null
+    unit: string | null
+    zone: 'fridge' | 'pantry' | 'freezer'
+    expiresOn: string | null
+  }) {
+    const normalizedName = normalizeIngredientForMatch(entry.name) || foldFrench(entry.name)
+    const now = getNow()
+
+    const candidates = database
+      .select()
+      .from(fridgeItem)
+      .where(eq(fridgeItem.normalizedName, normalizedName))
+      .all()
+
+    const normalizedUnit = foldFrench(entry.unit ?? '')
+    const mergeTarget = candidates.find(
+      (candidate) =>
+        candidate.zone === entry.zone &&
+        (candidate.expiresOn ?? null) === entry.expiresOn &&
+        foldFrench(candidate.unit ?? '') === normalizedUnit,
+    )
+
+    if (mergeTarget) {
+      const existingQty = parseSimpleQuantity(mergeTarget.quantity)
+      const incomingQty = parseSimpleQuantity(entry.quantity)
+      const mergedQuantity =
+        existingQty !== null && incomingQty !== null
+          ? formatMergedQuantity(existingQty + incomingQty)
+          : (entry.quantity ?? mergeTarget.quantity)
+
+      database
+        .update(fridgeItem)
+        .set({
+          quantity: mergedQuantity,
+          updatedAt: now,
+        })
+        .where(eq(fridgeItem.id, mergeTarget.id))
+        .run()
+
+      const updated = database
+        .select()
+        .from(fridgeItem)
+        .where(eq(fridgeItem.id, mergeTarget.id))
+        .get()!
+
+      return { item: updated, merged: true }
+    }
+
+    const id = randomUUID()
+    database
+      .insert(fridgeItem)
+      .values({
+        id,
+        name: entry.name,
+        normalizedName,
+        quantity: entry.quantity,
+        unit: entry.unit,
+        zone: entry.zone,
+        expiresOn: entry.expiresOn,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run()
+
+    const created = database.select().from(fridgeItem).where(eq(fridgeItem.id, id)).get()!
+    return { item: created, merged: false }
+  }
 
   routes.get('/', (context) => {
     const items = database
@@ -140,6 +331,33 @@ export function createFridgeRoutes(
     }
 
     const data = parsedBody.data
+    if (data.inputs && data.inputs.length > 0) {
+      const results = data.inputs
+        .map((raw) => parseFridgeQuickInput(raw))
+        .filter((parsed) => parsed.name.length > 0)
+        .map((parsed) =>
+          upsertOneFridgeItem({
+            name: parsed.name,
+            quantity: parsed.quantity,
+            unit: parsed.unit,
+            zone: data.zone,
+            expiresOn: data.expiresOn ?? null,
+          }),
+        )
+
+      if (results.length === 0) {
+        return context.json({ error: 'Aucun ingrédient valide trouvé.' }, 400)
+      }
+
+      return context.json(
+        {
+          items: results.map((r) => r.item),
+          mergedCount: results.filter((r) => r.merged).length,
+        },
+        201,
+      )
+    }
+
     const parsedInput = data.input ? parseFridgeQuickInput(data.input) : null
     const name = (data.name ?? parsedInput?.name ?? '').trim()
     if (!name) {
@@ -149,70 +367,31 @@ export function createFridgeRoutes(
     const quantity =
       data.quantity !== undefined ? data.quantity || null : (parsedInput?.quantity ?? null)
     const unit = data.unit !== undefined ? data.unit || null : (parsedInput?.unit ?? null)
-    const zone = data.zone
-    const expiresOn = data.expiresOn ?? null
-    const normalizedName = normalizeIngredientForMatch(name) || foldFrench(name)
-    const now = getNow()
+    const result = upsertOneFridgeItem({
+      name,
+      quantity,
+      unit,
+      zone: data.zone,
+      expiresOn: data.expiresOn ?? null,
+    })
 
-    // Smart duplicate merge: same normalizedName + same zone + same/null expiresOn + compatible unit
-    const candidates = database
-      .select()
-      .from(fridgeItem)
-      .where(eq(fridgeItem.normalizedName, normalizedName))
-      .all()
+    return context.json(result, result.merged ? 200 : 201)
+  })
 
-    const normalizedUnit = foldFrench(unit ?? '')
-    const mergeTarget = candidates.find(
-      (candidate) =>
-        candidate.zone === zone &&
-        (candidate.expiresOn ?? null) === expiresOn &&
-        foldFrench(candidate.unit ?? '') === normalizedUnit,
-    )
-
-    if (mergeTarget) {
-      const existingQty = parseSimpleQuantity(mergeTarget.quantity)
-      const incomingQty = parseSimpleQuantity(quantity)
-      const mergedQuantity =
-        existingQty !== null && incomingQty !== null
-          ? formatMergedQuantity(existingQty + incomingQty)
-          : (quantity ?? mergeTarget.quantity)
-
-      database
-        .update(fridgeItem)
-        .set({
-          quantity: mergedQuantity,
-          updatedAt: now,
-        })
-        .where(eq(fridgeItem.id, mergeTarget.id))
-        .run()
-
-      const updated = database
-        .select()
-        .from(fridgeItem)
-        .where(eq(fridgeItem.id, mergeTarget.id))
-        .get()
-
-      return context.json({ item: updated, merged: true }, 200)
+  routes.get('/barcode/:code', async (context) => {
+    const code = context.req.param('code').trim()
+    if (!/^\d{8,14}$/.test(code)) {
+      return context.json({ error: 'Code-barres invalide (8 à 14 chiffres attendus).' }, 400)
     }
-
-    const id = randomUUID()
-    database
-      .insert(fridgeItem)
-      .values({
-        id,
-        name,
-        normalizedName,
-        quantity,
-        unit,
-        zone,
-        expiresOn,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .run()
-
-    const created = database.select().from(fridgeItem).where(eq(fridgeItem.id, id)).get()
-    return context.json({ item: created, merged: false }, 201)
+    try {
+      const product = await fetchOffBarcode(code)
+      if (!product) {
+        return context.json({ error: 'Produit introuvable sur Open Food Facts.' }, 404)
+      }
+      return context.json({ product: { barcode: code, ...product } })
+    } catch {
+      return context.json({ error: 'Open Food Facts est temporairement indisponible.' }, 502)
+    }
   })
 
   routes.patch('/:id', async (context) => {

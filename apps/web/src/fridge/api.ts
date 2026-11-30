@@ -64,6 +64,30 @@ export function addFridgeItem(payload: {
   })
 }
 
+export type FridgeBarcodeProduct = {
+  barcode: string
+  name: string
+  quantity: string | null
+  unit: string | null
+  zone: FridgeZone
+  imageUrl: string | null
+}
+
+export function addFridgeItemsBatch(inputs: string[], zone: FridgeZone) {
+  return request<{ items: FridgeItem[]; mergedCount: number }>('', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ inputs, zone }),
+  })
+}
+
+export async function lookupFridgeBarcode(code: string): Promise<FridgeBarcodeProduct> {
+  const result = await request<{ product: FridgeBarcodeProduct }>(
+    `/barcode/${encodeURIComponent(code.trim())}`,
+  )
+  return result.product
+}
+
 export function updateFridgeItem(
   id: string,
   payload: {

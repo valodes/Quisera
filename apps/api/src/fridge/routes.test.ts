@@ -30,6 +30,17 @@ describe('fridge routes', () => {
   let mockSearchCatalog: ReturnType<
     typeof vi.fn<(query: string) => Promise<{ items: ExternalCatalogItem[]; sources: [] }>>
   >
+  let mockFetchOffBarcode: ReturnType<
+    typeof vi.fn<
+      (code: string) => Promise<{
+        name: string
+        quantity: string | null
+        unit: string | null
+        zone: 'fridge' | 'pantry' | 'freezer'
+        imageUrl: string | null
+      } | null>
+    >
+  >
 
   beforeEach(async () => {
     connection = openDatabase(':memory:')
@@ -110,12 +121,35 @@ describe('fridge routes', () => {
       }
     })
 
+    mockFetchOffBarcode = vi.fn(async (code: string) => {
+      if (code === '3017620422003') {
+        return {
+          name: 'Pâte à tartiner noisettes',
+          quantity: '400',
+          unit: 'g',
+          zone: 'pantry',
+          imageUrl: 'https://images.openfoodfacts.org/test.jpg',
+        }
+      }
+      if (code === '3270160799015') {
+        return {
+          name: 'Petits pois surgelés',
+          quantity: '600',
+          unit: 'g',
+          zone: 'freezer',
+          imageUrl: null,
+        }
+      }
+      return null
+    })
+
     app = new Hono<ApiHonoEnvironment>()
     app.all('/api/auth/*', (c) => auth.handler(c.req.raw))
     app.route(
       '/api/fridge',
       createFridgeRoutes(connection.client, auth, {
         fetchOffSuggestions: mockSuggestOff,
+        fetchOffBarcode: mockFetchOffBarcode,
         searchCatalog: mockSearchCatalog,
       }),
     )
@@ -319,5 +353,52 @@ describe('fridge routes', () => {
     expect(body.items[0]?.matchedIngredients).toHaveLength(3)
     const urls = body.items.map((item) => item.url)
     expect(new Set(urls).size).toBe(urls.length)
+  })
+
+  it('looks up OpenFoodFacts barcodes with zone inference and validates EAN format', async () => {
+    const invalid = await app.request('http://localhost:3131/api/fridge/barcode/abc', {
+      headers: { cookie: ownerCookie },
+    })
+    expect(invalid.status).toBe(400)
+
+    const notFound = await app.request('http://localhost:3131/api/fridge/barcode/9999999999999', {
+      headers: { cookie: ownerCookie },
+    })
+    expect(notFound.status).toBe(404)
+
+    const pantryRes = await app.request('http://localhost:3131/api/fridge/barcode/3017620422003', {
+      headers: { cookie: ownerCookie },
+    })
+    expect(pantryRes.status).toBe(200)
+    expect(await pantryRes.json()).toMatchObject({
+      product: {
+        barcode: '3017620422003',
+        name: 'Pâte à tartiner noisettes',
+        quantity: '400',
+        unit: 'g',
+        zone: 'pantry',
+      },
+    })
+
+    const frozenRes = await app.request('http://localhost:3131/api/fridge/barcode/3270160799015', {
+      headers: { cookie: ownerCookie },
+    })
+    expect(frozenRes.status).toBe(200)
+    expect(((await frozenRes.json()) as { product: { zone: string } }).product.zone).toBe('freezer')
+  })
+
+  it('adds multiple comma-separated items in a single batch POST', async () => {
+    const res = await app.request('http://localhost:3131/api/fridge', {
+      method: 'POST',
+      headers: { cookie: ownerCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        inputs: ['3 tomates', '6 œufs', '250g de poulet'],
+        zone: 'fridge',
+      }),
+    })
+    expect(res.status).toBe(201)
+    const body = (await res.json()) as { items: Array<{ name: string; quantity: string | null }> }
+    expect(body.items).toHaveLength(3)
+    expect(body.items.map((i) => i.name)).toEqual(['Tomates', 'Œufs', 'Poulet'])
   })
 })
