@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { isValidEmail } from '@quisera/shared/email'
+import { useQueryClient } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { authClient, safeReturnTo } from '@/auth/client'
@@ -7,10 +8,11 @@ import AuthLayout from '@/components/auth/AuthLayout.vue'
 import Button from '@/components/ui/Button.vue'
 import PasswordInput from '@/components/ui/PasswordInput.vue'
 import TextInput from '@/components/ui/TextInput.vue'
-import { queryClient, queryKeys } from '@/lib/query'
+import { queryKeys } from '@/lib/query'
 
 const route = useRoute()
 const router = useRouter()
+const queryClient = useQueryClient()
 const email = ref('')
 const password = ref('')
 const loading = ref(false)

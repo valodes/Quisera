@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { useQuery } from '@tanstack/vue-query'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Check, KeyRound, Palette, ShieldCheck, User, Users } from '@lucide/vue'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import Button from '@/components/ui/Button.vue'
 import { authClient } from '@/auth/client'
-import { queryClient, queryKeys } from '@/lib/query'
+import { queryKeys } from '@/lib/query'
 import { applyTheme, getStoredTheme, themeOptions, type ThemeId } from '@/styles/themes'
 import {
   changePassword,
@@ -25,6 +25,7 @@ type FoyerSectionId = 'membres' | 'preferences'
 
 const route = useRoute()
 const router = useRouter()
+const queryClient = useQueryClient()
 const session = authClient.useSession()
 
 const activeTab = computed<TabId>(() => (route.query['tab'] === 'foyer' ? 'foyer' : 'profil'))
@@ -48,13 +49,13 @@ const {
   refetch: refetchProfile,
 } = useQuery({
   queryKey: queryKeys.profile,
-  queryFn: getProfile,
+  queryFn: ({ signal }) => getProfile(signal),
 })
 
 // Lazy household query: only fetched when the "Mon foyer" tab is opened
 const { data: household } = useQuery({
   queryKey: queryKeys.household,
-  queryFn: getHousehold,
+  queryFn: ({ signal }) => getHousehold(signal),
   enabled: computed(() => activeTab.value === 'foyer'),
 })
 

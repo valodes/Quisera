@@ -16,7 +16,8 @@ import {
   Trash2,
   UtensilsCrossed,
 } from '@lucide/vue'
-import { useQuery } from '@tanstack/vue-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { refDebounced } from '@vueuse/core'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import Button from '@/components/ui/Button.vue'
@@ -41,7 +42,7 @@ import {
   todayCivilDate,
   type FridgeZone,
 } from '@/fridge/helpers'
-import { queryClient, queryKeys } from '@/lib/query'
+import { queryKeys } from '@/lib/query'
 
 const FridgeWebDiscoverModal = defineAsyncComponent(
   () => import('@/components/fridge/FridgeWebDiscoverModal.vue'),
@@ -63,20 +64,19 @@ const EXPRESS_PRESETS: ReadonlyArray<{ label: string; input: string; zone: Fridg
   { label: 'Fromage râpé', input: '1 sachet de fromage râpé', zone: 'fridge' },
 ]
 
+const queryClient = useQueryClient()
 const toast = useToast()
 
 const quickInput = ref('')
 const filterQuery = ref('')
 const selectedZone = ref<FridgeZone>('fridge')
 const adding = ref(false)
-const suggestions = ref<string[]>([])
 const showSuggestions = ref(false)
 const webModalOpen = ref(false)
 const scannerModalOpen = ref(false)
 const editingExpiryId = ref<string | null>(null)
 const draggingItemId = ref<string | null>(null)
 const dragOverZone = ref<FridgeZone | null>(null)
-let suggestTimer: ReturnType<typeof setTimeout> | null = null
 
 const {
   data: itemsData,
@@ -84,7 +84,7 @@ const {
   error: queryError,
 } = useQuery({
   queryKey: queryKeys.fridgeItems,
-  queryFn: listFridgeItems,
+  queryFn: ({ signal }) => listFridgeItems(signal),
 })
 
 const items = computed(() => itemsData.value ?? [])
@@ -97,7 +97,7 @@ const filteredItems = computed(() => {
 
 const { data: matchesData } = useQuery({
   queryKey: computed(() => queryKeys.fridgeMatches(false)),
-  queryFn: () => getFridgeRecipeMatches({ includeStaples: false }),
+  queryFn: ({ signal }) => getFridgeRecipeMatches({ includeStaples: false, signal }),
   enabled: computed(() => items.value.length > 0),
 })
 
@@ -123,11 +123,9 @@ const parsedBatchTokens = computed(() =>
     .filter((part) => part.length > 0),
 )
 
-watch(quickInput, (value) => {
-  if (suggestTimer) clearTimeout(suggestTimer)
-  // Autocomplete on the last segment when typing comma-separated burst inputs
+const suggestQueryRaw = computed(() => {
   const lastSegment =
-    value
+    quickInput.value
       .split(/[,;\n]+/)
       .at(-1)
       ?.trim() ?? ''
@@ -135,19 +133,21 @@ watch(quickInput, (value) => {
     /^\d+(?:[.,]\d+)?\s*(?:[a-zA-ZÀ-ÿ]+\s+)?(?:de\s+|du\s+|des\s+|d['’]\s*)?/i,
     '',
   )
-  const query = namePart.length >= 2 ? namePart : lastSegment
-  if (query.length < 2) {
-    suggestions.value = []
-    return
-  }
-  suggestTimer = setTimeout(async () => {
-    try {
-      suggestions.value = await suggestFridgeIngredients(query)
-      showSuggestions.value = suggestions.value.length > 0
-    } catch {
-      suggestions.value = []
-    }
-  }, 150)
+  return namePart.length >= 2 ? namePart : lastSegment
+})
+const debouncedSuggestQuery = refDebounced(suggestQueryRaw, 150)
+
+const { data: suggestionsData } = useQuery({
+  queryKey: computed(() => queryKeys.fridgeSuggest(debouncedSuggestQuery.value)),
+  queryFn: ({ signal }) => suggestFridgeIngredients(debouncedSuggestQuery.value, signal),
+  enabled: computed(() => debouncedSuggestQuery.value.length >= 2),
+  staleTime: 5 * 60_000,
+})
+
+const suggestions = computed(() => suggestionsData.value ?? [])
+
+watch(suggestions, (list) => {
+  showSuggestions.value = list.length > 0 && quickInput.value.trim().length >= 2
 })
 
 function applySuggestion(suggestion: string) {
@@ -167,15 +167,42 @@ function applySuggestion(suggestion: string) {
   }
 }
 
-function setOptimisticItems(updater: (current: FridgeItem[]) => FridgeItem[]) {
-  const previous = queryClient.getQueryData<FridgeItem[]>(queryKeys.fridgeItems) ?? []
-  queryClient.setQueryData<FridgeItem[]>(queryKeys.fridgeItems, updater(previous))
-  return previous
-}
-
 async function invalidateFridge() {
   await queryClient.invalidateQueries({ queryKey: queryKeys.fridgeAll })
 }
+
+const optimisticUpdateMutation = useMutation({
+  mutationFn: async (vars: {
+    kind: 'update' | 'delete'
+    id: string
+    payload?: { quantity?: string | null; zone?: FridgeZone; expiresOn?: string | null }
+  }) => {
+    if (vars.kind === 'delete') {
+      await deleteFridgeItem(vars.id)
+    } else if (vars.payload) {
+      await updateFridgeItem(vars.id, vars.payload)
+    }
+  },
+  onMutate: async (vars) => {
+    await queryClient.cancelQueries({ queryKey: queryKeys.fridgeItems })
+    const previous = queryClient.getQueryData<FridgeItem[]>(queryKeys.fridgeItems) ?? []
+    const next =
+      vars.kind === 'delete'
+        ? previous.filter((entry) => entry.id !== vars.id)
+        : previous.map((entry) => (entry.id === vars.id ? { ...entry, ...vars.payload } : entry))
+    queryClient.setQueryData<FridgeItem[]>(queryKeys.fridgeItems, next)
+    return { previous }
+  },
+  onError: (cause, _vars, context) => {
+    if (context?.previous) {
+      queryClient.setQueryData(queryKeys.fridgeItems, context.previous)
+    }
+    toast.error(cause instanceof Error ? cause.message : 'Mise à jour impossible.')
+  },
+  onSettled: () => {
+    void invalidateFridge()
+  },
+})
 
 async function submitQuickAdd() {
   const tokens = parsedBatchTokens.value
@@ -184,7 +211,6 @@ async function submitQuickAdd() {
   showSuggestions.value = false
   const rawBackup = quickInput.value
   quickInput.value = ''
-  suggestions.value = []
 
   try {
     if (tokens.length > 1) {
@@ -218,64 +244,28 @@ async function quickAddPreset(preset: { label: string; input: string; zone: Frid
   }
 }
 
-async function stepQuantity(item: FridgeItem, delta: 1 | -1) {
+function stepQuantity(item: FridgeItem, delta: 1 | -1) {
   const nextQty = adjustFridgeQuantity(item.quantity, delta, item.unit)
   const shouldDelete = nextQty === null && delta < 0 && item.quantity !== null
-  const previous = setOptimisticItems((current) =>
-    shouldDelete
-      ? current.filter((entry) => entry.id !== item.id)
-      : current.map((entry) => (entry.id === item.id ? { ...entry, quantity: nextQty } : entry)),
-  )
-  try {
-    if (shouldDelete) {
-      await deleteFridgeItem(item.id)
-    } else {
-      await updateFridgeItem(item.id, { quantity: nextQty })
-    }
-    await invalidateFridge()
-  } catch (cause) {
-    queryClient.setQueryData(queryKeys.fridgeItems, previous)
-    toast.error(cause instanceof Error ? cause.message : 'Mise à jour impossible.')
+  if (shouldDelete) {
+    optimisticUpdateMutation.mutate({ kind: 'delete', id: item.id })
+  } else {
+    optimisticUpdateMutation.mutate({ kind: 'update', id: item.id, payload: { quantity: nextQty } })
   }
 }
 
-async function setExpiry(item: FridgeItem, expiresOn: string | null) {
+function setExpiry(item: FridgeItem, expiresOn: string | null) {
   editingExpiryId.value = null
-  const previous = setOptimisticItems((current) =>
-    current.map((entry) => (entry.id === item.id ? { ...entry, expiresOn } : entry)),
-  )
-  try {
-    await updateFridgeItem(item.id, { expiresOn })
-    await invalidateFridge()
-  } catch (cause) {
-    queryClient.setQueryData(queryKeys.fridgeItems, previous)
-    toast.error(cause instanceof Error ? cause.message : 'Date non enregistrée.')
-  }
+  optimisticUpdateMutation.mutate({ kind: 'update', id: item.id, payload: { expiresOn } })
 }
 
-async function moveZone(item: FridgeItem, zone: FridgeZone) {
+function moveZone(item: FridgeItem, zone: FridgeZone) {
   if (item.zone === zone) return
-  const previous = setOptimisticItems((current) =>
-    current.map((entry) => (entry.id === item.id ? { ...entry, zone } : entry)),
-  )
-  try {
-    await updateFridgeItem(item.id, { zone })
-    await invalidateFridge()
-  } catch (cause) {
-    queryClient.setQueryData(queryKeys.fridgeItems, previous)
-    toast.error(cause instanceof Error ? cause.message : 'Déplacement impossible.')
-  }
+  optimisticUpdateMutation.mutate({ kind: 'update', id: item.id, payload: { zone } })
 }
 
-async function removeItem(item: FridgeItem) {
-  const previous = setOptimisticItems((current) => current.filter((entry) => entry.id !== item.id))
-  try {
-    await deleteFridgeItem(item.id)
-    await invalidateFridge()
-  } catch (cause) {
-    queryClient.setQueryData(queryKeys.fridgeItems, previous)
-    toast.error(cause instanceof Error ? cause.message : 'Suppression impossible.')
-  }
+function removeItem(item: FridgeItem) {
+  optimisticUpdateMutation.mutate({ kind: 'delete', id: item.id })
 }
 
 function onDragStart(item: FridgeItem, event: DragEvent) {

@@ -19,14 +19,15 @@ import {
   type MealPeriod,
   type SlotPreferenceKey,
 } from '@quisera/shared/dates'
-import { useQuery } from '@tanstack/vue-query'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { SwitchRoot, SwitchThumb } from 'reka-ui'
 import { computed, ref, watch } from 'vue'
 import { getHouseholdPreferences, updateHouseholdPreferences } from '@/account/api'
 import Button from '@/components/ui/Button.vue'
 import { useToast } from '@/components/ui/toast'
-import { queryClient, queryKeys } from '@/lib/query'
+import { queryKeys } from '@/lib/query'
 
+const queryClient = useQueryClient()
 const toast = useToast()
 
 const WEEKDAYS = [
@@ -57,7 +58,7 @@ const {
   error: prefsQueryError,
 } = useQuery({
   queryKey: queryKeys.householdPreferences,
-  queryFn: getHouseholdPreferences,
+  queryFn: ({ signal }) => getHouseholdPreferences(signal),
 })
 
 watch(

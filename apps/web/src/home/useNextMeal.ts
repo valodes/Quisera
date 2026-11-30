@@ -1,8 +1,8 @@
-import { useQuery } from '@tanstack/vue-query'
+import { type QueryClient, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
 import { addCivilDays, parisCivilDate } from '@quisera/shared/dates'
 import type { PlanningRange } from '@quisera/shared'
-import { queryClient, queryKeys } from '@/lib/query'
+import { queryKeys } from '@/lib/query'
 import { getDelivery, getPlanning, type DeliverySnapshot } from '@/planning/api'
 import { getRecipe } from '@/recipes/api'
 
@@ -80,7 +80,7 @@ function formatShortDate(date: string) {
   }).format(new Date(`${date}T12:00:00`))
 }
 
-async function fetchNextMeals(today: string): Promise<HomeMealEntry[]> {
+async function fetchNextMeals(today: string, queryClient: QueryClient): Promise<HomeMealEntry[]> {
   const parisHour = Number(
     new Intl.DateTimeFormat('fr-FR', {
       hour: 'numeric',
@@ -198,6 +198,7 @@ async function fetchNextMeals(today: string): Promise<HomeMealEntry[]> {
 }
 
 export function useNextMeal() {
+  const queryClient = useQueryClient()
   const today = parisCivilDate(new Date())
   const checkedIngredients = ref<Record<string, boolean>>({})
 
@@ -207,7 +208,7 @@ export function useNextMeal() {
     error: queryError,
   } = useQuery({
     queryKey: queryKeys.nextMeals(today),
-    queryFn: () => fetchNextMeals(today),
+    queryFn: () => fetchNextMeals(today, queryClient),
   })
 
   const entries = computed(() => data.value ?? [])

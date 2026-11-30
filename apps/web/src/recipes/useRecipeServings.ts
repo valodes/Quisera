@@ -7,7 +7,7 @@ import { queryKeys } from '@/lib/query'
 export function useHouseholdDefaultServings() {
   const { data } = useQuery({
     queryKey: queryKeys.householdPreferences,
-    queryFn: getHouseholdPreferences,
+    queryFn: ({ signal }) => getHouseholdPreferences(signal),
     staleTime: 5 * 60_000,
   })
   return computed(() => data.value?.defaultServings ?? 2)

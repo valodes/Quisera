@@ -3,6 +3,7 @@ defineOptions({ name: 'RecipeImportView' })
 
 import { ArrowLeft, Check, Download, ExternalLink, Globe, Link2, Search } from '@lucide/vue'
 import { scaleIngredientsForServings } from '@quisera/shared/servings'
+import { useQueryClient } from '@tanstack/vue-query'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -12,7 +13,7 @@ import Button from '@/components/ui/Button.vue'
 import ModalDialog from '@/components/ui/ModalDialog.vue'
 import TextInput from '@/components/ui/TextInput.vue'
 import { useToast } from '@/components/ui/toast'
-import { queryClient, queryKeys } from '@/lib/query'
+import { queryKeys } from '@/lib/query'
 import { useHouseholdDefaultServings } from '@/recipes/useRecipeServings'
 import '@/styles/recipes.css'
 import {
@@ -27,6 +28,7 @@ import {
 
 const route = useRoute()
 const router = useRouter()
+const queryClient = useQueryClient()
 const toast = useToast()
 const defaultServings = useHouseholdDefaultServings()
 const keepOriginalServings = ref(false)

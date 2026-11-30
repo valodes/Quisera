@@ -76,7 +76,7 @@ const {
   error: homeRecipeError,
 } = useQuery({
   queryKey: computed(() => queryKeys.recipeDetail(homeRecipeId.value)),
-  queryFn: () => getRecipe(homeRecipeId.value),
+  queryFn: ({ signal }) => getRecipe(homeRecipeId.value, signal),
   enabled: computed(() => homeRecipeId.value.length > 0),
 })
 

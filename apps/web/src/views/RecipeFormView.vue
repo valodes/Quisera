@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useQueryClient } from '@tanstack/vue-query'
 import { computed, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ArrowDown, ArrowLeft, ArrowUp, Plus, Trash2 } from '@lucide/vue'
@@ -9,7 +10,7 @@ import {
 } from '@quisera/shared/recipes'
 import Button from '@/components/ui/Button.vue'
 import TextInput from '@/components/ui/TextInput.vue'
-import { queryClient, queryKeys } from '@/lib/query'
+import { queryKeys } from '@/lib/query'
 import { getRecipe, saveRecipe } from '@/recipes/api'
 import { useHouseholdDefaultServings } from '@/recipes/useRecipeServings'
 import '@/styles/recipes.css'
@@ -27,6 +28,7 @@ function nextUid(): string {
 
 const route = useRoute()
 const router = useRouter()
+const queryClient = useQueryClient()
 const recipeId = computed(() =>
   typeof route.params['id'] === 'string' && route.params['id'].length > 0
     ? route.params['id']

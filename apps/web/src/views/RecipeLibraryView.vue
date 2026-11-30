@@ -12,7 +12,7 @@ import {
   Search,
 } from '@lucide/vue'
 import type { RecipeSummary } from '@quisera/shared'
-import { keepPreviousData, useQuery } from '@tanstack/vue-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { refDebounced, useMediaQuery } from '@vueuse/core'
 import { TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
@@ -27,7 +27,7 @@ import {
   type FridgeMatchBucket,
   type RecipeFridgeMatch,
 } from '@/fridge/api'
-import { queryClient, queryKeys } from '@/lib/query'
+import { queryKeys } from '@/lib/query'
 import { listRecipes, setFavorite, type RecipeFilters } from '@/recipes/api'
 import { recipeMetricValue, resolveRecipeSourceLabel } from '@/recipes/presentation'
 import '@/styles/recipes.css'
@@ -38,6 +38,7 @@ const FridgeWebDiscoverModal = defineAsyncComponent(
 
 const route = useRoute()
 const router = useRouter()
+const queryClient = useQueryClient()
 const toast = useToast()
 
 const source = ref<'house' | 'favorites'>('house')
@@ -98,19 +99,20 @@ const {
   queryKey: computed(() =>
     queryKeys.recipes(filters.value, !fridgeMode.value && source.value === 'favorites'),
   ),
-  queryFn: () => listRecipes(filters.value, !fridgeMode.value && source.value === 'favorites'),
+  queryFn: ({ signal }) =>
+    listRecipes(filters.value, !fridgeMode.value && source.value === 'favorites', signal),
   placeholderData: keepPreviousData,
 })
 
 const { data: fridgeItemsData } = useQuery({
   queryKey: queryKeys.fridgeItems,
-  queryFn: listFridgeItems,
+  queryFn: ({ signal }) => listFridgeItems(signal),
   enabled: fridgeMode,
 })
 
 const { data: fridgeMatchesData, isPending: fridgeMatchesLoading } = useQuery({
   queryKey: computed(() => queryKeys.fridgeMatches(includeStaples.value)),
-  queryFn: () => getFridgeRecipeMatches({ includeStaples: includeStaples.value }),
+  queryFn: ({ signal }) => getFridgeRecipeMatches({ includeStaples: includeStaples.value, signal }),
   enabled: fridgeMode,
 })
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useQueryClient } from '@tanstack/vue-query'
 import { useStorage } from '@vueuse/core'
 import { computed, defineAsyncComponent, onErrorCaptured, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
@@ -10,7 +11,6 @@ import { authClient } from '@/auth/client'
 import { useCookingSession } from '@/cooking/useCookingSession'
 import { useCookingTimers } from '@/cooking/useCookingTimers'
 import { useFoldablePosture } from '@/cooking/useFoldablePosture'
-import { queryClient } from '@/lib/query'
 
 const MobileSettingsMenu = defineAsyncComponent(
   () => import('@/components/layout/MobileSettingsMenu.vue'),
@@ -23,6 +23,7 @@ const CookingTimerDock = defineAsyncComponent(
 const SIDEBAR_STORAGE_KEY = 'quisera:sidebar-collapsed'
 const route = useRoute()
 const router = useRouter()
+const queryClient = useQueryClient()
 const session = authClient.useSession()
 const boundaryError = ref<string | null>(null)
 const sidebarCollapsed = useStorage(SIDEBAR_STORAGE_KEY, false)

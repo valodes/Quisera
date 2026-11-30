@@ -92,7 +92,7 @@ const {
   error: recipeQueryError,
 } = useQuery({
   queryKey: computed(() => queryKeys.recipeDetail(routeRecipeId.value)),
-  queryFn: () => getRecipe(routeRecipeId.value),
+  queryFn: ({ signal }) => getRecipe(routeRecipeId.value, signal),
   enabled: computed(() => routeRecipeId.value.length > 0),
 })
 
@@ -102,7 +102,7 @@ const {
   error: deliveryQueryError,
 } = useQuery({
   queryKey: computed(() => queryKeys.delivery(routeCycleId.value)),
-  queryFn: () => getDelivery(routeCycleId.value),
+  queryFn: ({ signal }) => getDelivery(routeCycleId.value, signal),
   enabled: computed(() => Boolean(routeCycleId.value && routeSelectionId.value)),
 })
 
@@ -163,7 +163,8 @@ const loadError = computed(() => {
 
 const { data: houseRecipesData } = useQuery({
   queryKey: queryKeys.houseRecipesAll,
-  queryFn: () => listRecipes({ source: 'house', page: 1, pageSize: 100, sort: 'title' }),
+  queryFn: ({ signal }) =>
+    listRecipes({ source: 'house', page: 1, pageSize: 100, sort: 'title' }, false, signal),
 })
 const houseRecipes = computed(() => houseRecipesData.value?.items ?? [])
 
