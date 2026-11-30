@@ -3,7 +3,7 @@ defineOptions({ name: 'PlanningMealModal' })
 
 import { ChefHat, Clock3, Pencil, Star } from '@lucide/vue'
 import type { PlanningRange, RecipeNutrition } from '@quisera/shared'
-import { useQuery } from '@tanstack/vue-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import NutritionPanel from '@/components/recipes/NutritionPanel.vue'
@@ -11,7 +11,9 @@ import ServingsStepper from '@/components/recipes/ServingsStepper.vue'
 import Button from '@/components/ui/Button.vue'
 import ModalDialog from '@/components/ui/ModalDialog.vue'
 import ScoreBadge from '@/components/ui/ScoreBadge.vue'
+import { useToast } from '@/components/ui/toast'
 import { queryKeys } from '@/lib/query'
+import { savePlanningSlot } from '@/planning/api'
 import { getRecipe } from '@/recipes/api'
 import { parseStructuredStep } from '@/recipes/instructions'
 import { useRecipeServings } from '@/recipes/useRecipeServings'
@@ -86,11 +88,42 @@ const homeStructuredSteps = computed(() =>
   ),
 )
 
+const queryClient = useQueryClient()
+const toast = useToast()
+
 const homeServingsCtrl = useRecipeServings(
   computed(() => homeRecipe.value?.servings ?? null),
   computed(() => homeRecipe.value?.ingredients ?? []),
   computed(() => props.meal.servings ?? null),
 )
+
+const canPersistServings = computed(
+  () =>
+    props.meal.category === 'home' &&
+    Boolean(props.meal.recipeId) &&
+    homeServingsCtrl.displayServings.value !== (props.meal.servings ?? null),
+)
+
+const saveServingsMutation = useMutation({
+  mutationFn: async () => {
+    if (!props.meal.recipeId) return
+    await savePlanningSlot({
+      date: props.date,
+      period: props.period,
+      category: 'home',
+      recipeId: props.meal.recipeId,
+      servings: homeServingsCtrl.displayServings.value,
+      notes: props.meal.notes,
+    })
+  },
+  onSuccess: async () => {
+    await queryClient.invalidateQueries({ queryKey: queryKeys.planningAll })
+    toast.success(`Portions enregistrées pour ${homeServingsCtrl.displayServings.value} pers.`)
+  },
+  onError: () => {
+    toast.error('Impossible de mettre à jour le nombre de personnes.')
+  },
+})
 
 function difficultyLabel(value: string | null | undefined) {
   if (value === 'easy') return 'Facile'
@@ -276,16 +309,33 @@ function difficultyLabel(value: string | null | undefined) {
                 "
               >
                 <h3>Ingrédients</h3>
-                <ServingsStepper
-                  v-if="homeRecipe.ingredients.length"
-                  :servings="homeServingsCtrl.displayServings.value"
-                  :source-servings="homeRecipe.servings"
-                  :can-scale="homeServingsCtrl.canScale.value"
-                  :is-scaled="homeServingsCtrl.isScaled.value"
-                  @increment="homeServingsCtrl.increment"
-                  @decrement="homeServingsCtrl.decrement"
-                  @reset="homeServingsCtrl.reset"
-                />
+                <div
+                  style="display: inline-flex; align-items: center; gap: 0.4rem; flex-wrap: wrap"
+                >
+                  <ServingsStepper
+                    v-if="homeRecipe.ingredients.length"
+                    :servings="homeServingsCtrl.displayServings.value"
+                    :source-servings="homeRecipe.servings"
+                    :can-scale="homeServingsCtrl.canScale.value"
+                    :is-scaled="homeServingsCtrl.isScaled.value"
+                    @increment="homeServingsCtrl.increment"
+                    @decrement="homeServingsCtrl.decrement"
+                    @reset="homeServingsCtrl.reset"
+                  />
+                  <button
+                    v-if="canPersistServings"
+                    type="button"
+                    class="planning-modal__save-servings"
+                    :disabled="saveServingsMutation.isPending.value"
+                    @click="saveServingsMutation.mutate()"
+                  >
+                    {{
+                      saveServingsMutation.isPending.value
+                        ? 'Enregistrement…'
+                        : 'Sauver pour ce repas'
+                    }}
+                  </button>
+                </div>
               </div>
               <ul
                 v-if="homeServingsCtrl.scaledIngredients.value.length"
@@ -400,6 +450,22 @@ function difficultyLabel(value: string | null | undefined) {
   font-weight: 750;
   color: var(--q-forest);
 }
+.planning-modal__save-servings {
+  padding: 0.25rem 0.6rem;
+  border: 1px solid var(--q-forest);
+  border-radius: var(--q-radius-control);
+  background: var(--q-shoot);
+  color: var(--q-forest);
+  font-size: var(--q-type-metadata);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.planning-modal__save-servings:hover:not(:disabled) {
+  background: var(--q-forest);
+  color: var(--q-peach);
+}
+
 .planning-modal__ingredients {
   margin: 0;
   padding: var(--q-space-3);

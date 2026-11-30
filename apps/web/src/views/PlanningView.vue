@@ -13,7 +13,18 @@ import {
   parisCivilDate,
 } from '@quisera/shared/dates'
 import type { PlanningRange, RecipeNutrition } from '@quisera/shared'
-import { Minus, Plus, RefreshCw, SlidersHorizontal, Users, X } from '@lucide/vue'
+import {
+  CalendarDays,
+  Ellipsis,
+  Minus,
+  Plus,
+  RefreshCw,
+  ShoppingBasket,
+  SlidersHorizontal,
+  Users,
+  X,
+} from '@lucide/vue'
+import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import PlanningDatePicker from '@/components/planning/PlanningDatePicker.vue'
 import RecipeCard from '@/components/recipes/RecipeCard.vue'
 import Button from '@/components/ui/Button.vue'
@@ -44,6 +55,7 @@ const PlanningMonthGrid = defineAsyncComponent(
 const PlanningDayView = defineAsyncComponent(
   () => import('@/components/planning/PlanningDayView.vue'),
 )
+const PlanificationView = defineAsyncComponent(() => import('@/views/PlanificationView.vue'))
 const ModalDialog = defineAsyncComponent(() => import('@/components/ui/ModalDialog.vue'))
 
 type ViewMode = 'week' | 'month' | 'day'
@@ -85,6 +97,29 @@ const router = useRouter()
 const queryClient = useQueryClient()
 const toast = useToast()
 const defaultServings = useHouseholdDefaultServings()
+
+const activePlanningTab = computed<'calendar' | 'box'>(() =>
+  route.query['tab'] === 'box' ? 'box' : 'calendar',
+)
+const optionsMenuOpen = ref(false)
+
+function switchPlanningTab(tab: 'calendar' | 'box') {
+  const nextQuery = { ...route.query }
+  if (tab === 'box') {
+    nextQuery['tab'] = 'box'
+  } else {
+    delete nextQuery['tab']
+  }
+  void router.replace({ query: nextQuery })
+}
+
+async function syncQuitoqueAll() {
+  optionsMenuOpen.value = false
+  await syncOrders()
+  if (currentCycle.value) {
+    await syncSelectedRecipes()
+  }
+}
 const selectedDate = computed(() =>
   typeof route.query['date'] === 'string' && isCivilDate(route.query['date'])
     ? route.query['date']
@@ -686,414 +721,476 @@ const {
 </script>
 
 <template>
-  <section class="planning" aria-label="Planning">
-    <div class="planning__bar">
-      <div class="planning__bar-left">
-        <div class="planning__views" role="group" aria-label="Vue du calendrier">
-          <button
-            v-for="item in [
-              { id: 'week', label: 'Semaine' },
-              { id: 'month', label: 'Mois' },
-              { id: 'day', label: 'Jour' },
-            ] as const"
-            :key="item.id"
-            type="button"
-            :aria-pressed="view === item.id"
-            @click="changeView(item.id)"
-          >
-            {{ item.label }}
-          </button>
-        </div>
-        <PlanningDatePicker
-          :view="view"
-          :selected-date="selectedDate"
-          :today-date="todayDate"
-          :active-range-start="activeRangeStart"
-          :active-range-end="activeRangeEnd"
-          :delivery-dates="deliveryDates"
-          @shift="shift"
-          @pick-date="pickDateFromPicker"
-          @go-today="goToday"
-        />
-        <span v-if="view === 'week' && currentCycle" class="planning__count">14 créneaux</span>
-        <span v-else-if="view === 'week'" class="planning__count">Semaine libre · 14 créneaux</span>
-      </div>
-      <div class="planning__bar-actions">
-        <Button variant="secondary" :loading="busy" @click="syncOrders"
-          ><RefreshCw :size="15" aria-hidden="true" /> Livraisons</Button
-        >
-        <template v-if="view === 'week' && currentCycle">
-          <Button variant="secondary" :loading="busy" @click="syncSelectedRecipes"
-            >Synchroniser cette sélection</Button
-          >
-          <Button :disabled="busy || !selections.length" @click="distribute()"
-            >Répartir les repas</Button
-          >
-          <RouterLink
-            class="planning__prefs-link"
-            :to="{ name: 'settings', query: { tab: 'foyer', section: 'preferences' } }"
-          >
-            <SlidersHorizontal :size="15" aria-hidden="true" />
-            Préférences
-          </RouterLink>
-        </template>
-      </div>
-    </div>
-    <div v-if="loading" class="planning__empty" role="status">Chargement du calendrier…</div>
-    <template v-else-if="view === 'week'">
-      <ol class="planning__slots">
-        <li
-          v-for="slot in orderedSlots"
-          :key="slotKey(slot.date, slot.period)"
-          :data-slot-key="slotKey(slot.date, slot.period)"
-          :class="[
-            'planning__slot',
-            slot.meal ? `planning__slot--${slot.meal.category}` : 'planning__slot--empty',
-            slot.period === 'lunch' &&
-            orderedSlots.some((s) => s.date === slot.date && s.period === 'dinner')
-              ? 'planning__slot--day-start'
-              : '',
-            hasLunchAbove(slot.date, slot.period) ? 'planning__slot--day-continue' : '',
-            dragOverKey === slotKey(slot.date, slot.period) ? 'is-drop-target' : '',
-            dragSource?.date === slot.date && dragSource?.period === slot.period
-              ? 'is-dragging'
-              : '',
-            justDroppedKey === slotKey(slot.date, slot.period) ? 'is-just-dropped' : '',
-            justSwappedKey === slotKey(slot.date, slot.period) ? 'is-just-swapped' : '',
-          ]"
-        >
-          <div v-if="!hasLunchAbove(slot.date, slot.period)" class="planning__day-banner">
-            <strong>{{
-              labelDate(slot.date, {
-                weekday: 'short',
-                day: 'numeric',
-                month: 'short',
-              })
-            }}</strong>
-            <span>{{
-              slot.period === 'dinner'
-                ? 'Soir de livraison'
-                : orderedSlots.some((s) => s.date === slot.date && s.period === 'dinner')
-                  ? 'Midi & Soir'
-                  : 'Fin de cycle'
-            }}</span>
-          </div>
-          <div class="planning__slot-subhead">
-            <span class="planning__period-tag" :class="`planning__period-tag--${slot.period}`">{{
-              slot.period === 'lunch' ? 'Déjeuner' : 'Dîner'
-            }}</span>
+  <section class="planning" aria-label="Menus">
+    <nav class="planning__section-tabs" aria-label="Espaces Menus">
+      <button
+        type="button"
+        class="planning__section-tab"
+        :class="{ 'is-active': activePlanningTab === 'calendar' }"
+        :aria-pressed="activePlanningTab === 'calendar'"
+        @click="switchPlanningTab('calendar')"
+      >
+        <CalendarDays :size="16" aria-hidden="true" />
+        Calendrier
+      </button>
+      <button
+        type="button"
+        class="planning__section-tab"
+        :class="{ 'is-active': activePlanningTab === 'box' }"
+        :aria-pressed="activePlanningTab === 'box'"
+        @click="switchPlanningTab('box')"
+      >
+        <ShoppingBasket :size="16" aria-hidden="true" />
+        Box Quitoque
+      </button>
+    </nav>
+
+    <PlanificationView v-if="activePlanningTab === 'box'" />
+
+    <template v-else>
+      <div class="planning__bar">
+        <div class="planning__bar-left">
+          <div class="planning__views" role="group" aria-label="Vue du calendrier">
             <button
-              v-if="slot.meal"
-              class="planning__clear"
-              :aria-label="`Vider ${slot.period === 'lunch' ? 'le déjeuner' : 'le dîner'} du ${labelDate(slot.date)}`"
-              @click.stop="clearSlot(slot.date, slot.period)"
+              v-for="item in [
+                { id: 'week', label: 'Semaine' },
+                { id: 'month', label: 'Mois' },
+                { id: 'day', label: 'Jour' },
+              ] as const"
+              :key="item.id"
+              type="button"
+              :aria-pressed="view === item.id"
+              @click="changeView(item.id)"
             >
-              <X :size="15" aria-hidden="true" />
+              {{ item.label }}
             </button>
           </div>
-          <div
-            v-if="slot.meal"
-            class="planning__meal-wrap"
-            @pointerdown="onMealPointerDown($event, slot)"
-          >
-            <RecipeCard
-              class="planning__recipe-card"
-              :title="slot.meal.title"
-              :source-label="
-                slot.meal.category === 'restaurant'
-                  ? 'Restaurant'
-                  : (mealMetrics(slot.meal)?.sourceLabel ?? 'Maison')
-              "
-              :image-url="slot.meal.thumbnailUrl || slot.meal.imageUrl"
-              :description="slot.meal.notes || mealMetrics(slot.meal)?.description || null"
-              :total-minutes="mealMetrics(slot.meal)?.totalMinutes ?? null"
-              :calories-kcal="mealMetrics(slot.meal)?.caloriesKcal ?? null"
-              :nutri-score="mealMetrics(slot.meal)?.nutriScore ?? null"
-              :carbon-score="mealMetrics(slot.meal)?.carbonScore ?? null"
-              @open="openMealModal(slot)"
-            />
-          </div>
-          <button
-            v-else
-            type="button"
-            class="planning__add-slot-btn"
-            @click="openAssignModal(slot.date, slot.period)"
-          >
-            <Plus :size="16" aria-hidden="true" />
-            Ajouter un repas
-          </button>
-        </li>
-      </ol>
-      <p v-if="!selections.length" class="planning__note">
-        La sélection de recettes de cette livraison n’a pas encore été synchronisée.
-      </p>
-    </template>
-    <PlanningDayView
-      v-else-if="view === 'day'"
-      :date="selectedDate"
-      :today-date="todayDate"
-      :day="selectedDay"
-      :date-label="labelDate(selectedDate)"
-      :busy="busy"
-      :home-recipes="homeRecipes"
-      :available-selections="availableSelections"
-      :cycle-id-for-date="cycleIdForDate"
-      :can-use-quitoque="canUseQuitoque"
-      :form-for="formFor"
-      @save-slot="saveSlot"
-      @clear-slot="clearSlot"
-      @open-meal="(date, period, meal) => openMealModal({ date, period, meal })"
-      @open-week="changeView('week')"
-      @open-month="changeView('month')"
-      @go-today="goDate(todayDate, 'day')"
-    />
-    <PlanningMonthGrid
-      v-else
-      :month-dates="monthDates"
-      :selected-date="selectedDate"
-      :today-date="todayDate"
-      :days-by-date="daysByDate"
-      :label-date="labelDate"
-      @select-date="(date) => goDate(date, 'day')"
-    />
-    <Teleport to="body">
-      <div
-        v-if="floatingCard"
-        class="planning-drag-ghost"
-        :class="{ 'is-settling': floatingCard.settling }"
-        aria-hidden="true"
-        :style="{
-          width: `${floatingCard.width}px`,
-          transformOrigin: `${floatingCard.offsetX}px 18px`,
-          transform: `translate3d(${floatingCard.x}px, ${floatingCard.y}px, 0) rotate(${floatingCard.angle.toFixed(2)}deg) scale(${floatingCard.settling ? 1 : 1.04})`,
-        }"
-      >
-        <div class="planning-drag-ghost__pin" />
-        <div
-          v-if="floatingCard.meal.thumbnailUrl || floatingCard.meal.imageUrl"
-          class="planning-drag-ghost__media"
-        >
-          <img :src="floatingCard.meal.thumbnailUrl || floatingCard.meal.imageUrl || ''" alt="" />
+          <PlanningDatePicker
+            :view="view"
+            :selected-date="selectedDate"
+            :today-date="todayDate"
+            :active-range-start="activeRangeStart"
+            :active-range-end="activeRangeEnd"
+            :delivery-dates="deliveryDates"
+            @shift="shift"
+            @pick-date="pickDateFromPicker"
+            @go-today="goToday"
+          />
         </div>
-        <div class="planning-drag-ghost__body">
-          <span
-            class="planning-drag-ghost__tag"
-            :class="`planning-drag-ghost__tag--${floatingCard.period}`"
-            >{{ floatingCard.period === 'lunch' ? 'Déjeuner' : 'Dîner' }}</span
+        <div class="planning__bar-actions">
+          <Button
+            v-if="view === 'week' && currentCycle"
+            :loading="busy"
+            :disabled="busy || !selections.length"
+            @click="distribute()"
           >
-          <strong>{{ floatingCard.meal.title }}</strong>
+            Répartir
+          </Button>
+          <PopoverRoot v-model:open="optionsMenuOpen">
+            <PopoverTrigger as-child>
+              <button
+                type="button"
+                class="planning__more-btn"
+                aria-label="Options du planning"
+                :aria-expanded="optionsMenuOpen"
+              >
+                <Ellipsis :size="18" aria-hidden="true" />
+              </button>
+            </PopoverTrigger>
+            <PopoverPortal>
+              <PopoverContent class="planning-options-menu" align="end" :side-offset="6">
+                <button
+                  type="button"
+                  class="planning-options-menu__item"
+                  :disabled="busy"
+                  @click="syncQuitoqueAll"
+                >
+                  <RefreshCw :size="15" aria-hidden="true" />
+                  Synchroniser Quitoque
+                </button>
+                <RouterLink
+                  class="planning-options-menu__item"
+                  :to="{ name: 'settings', query: { tab: 'foyer', section: 'preferences' } }"
+                  @click="optionsMenuOpen = false"
+                >
+                  <SlidersHorizontal :size="15" aria-hidden="true" />
+                  Préférences de répartition
+                </RouterLink>
+              </PopoverContent>
+            </PopoverPortal>
+          </PopoverRoot>
         </div>
       </div>
-    </Teleport>
-
-    <PlanningMealModal
-      v-if="activeMealModal"
-      :date="activeMealModal.date"
-      :period="activeMealModal.period"
-      :date-label="labelDate(activeMealModal.date)"
-      :cycle-id="cycleIdForDate(activeMealModal.date)"
-      :meal="activeMealModal.meal"
-      :metrics="activeModalMetrics"
-      :selection="activeMealSelection"
-      @close="closeMealModal"
-      @clear="clearSlot"
-    />
-
-    <ModalDialog
-      v-if="activeAssignModal"
-      :open="true"
-      title="Ajouter un repas"
-      :badge="`${labelDate(activeAssignModal.date)} · ${activeAssignModal.period === 'lunch' ? 'Déjeuner' : 'Dîner'}`"
-      size="md"
-      close-label="Fermer"
-      @update:open="
-        (val) => {
-          if (!val) activeAssignModal = null
-        }
-      "
-    >
-      <form class="planning-assign-modal" @submit.prevent="submitAssignModal">
-        <div class="planning-assign-modal__tabs" role="group" aria-label="Type de repas">
-          <button
-            type="button"
-            class="planning-assign-modal__tab"
-            :class="{
-              'is-active':
-                formFor(activeAssignModal.date, activeAssignModal.period).category === 'home',
-            }"
-            @click="formFor(activeAssignModal.date, activeAssignModal.period).category = 'home'"
+      <div v-if="loading" class="planning__empty" role="status">Chargement du calendrier…</div>
+      <template v-else-if="view === 'week'">
+        <ol class="planning__slots">
+          <li
+            v-for="slot in orderedSlots"
+            :key="slotKey(slot.date, slot.period)"
+            :data-slot-key="slotKey(slot.date, slot.period)"
+            :class="[
+              'planning__slot',
+              slot.meal ? `planning__slot--${slot.meal.category}` : 'planning__slot--empty',
+              slot.period === 'lunch' &&
+              orderedSlots.some((s) => s.date === slot.date && s.period === 'dinner')
+                ? 'planning__slot--day-start'
+                : '',
+              hasLunchAbove(slot.date, slot.period) ? 'planning__slot--day-continue' : '',
+              dragOverKey === slotKey(slot.date, slot.period) ? 'is-drop-target' : '',
+              dragSource?.date === slot.date && dragSource?.period === slot.period
+                ? 'is-dragging'
+                : '',
+              justDroppedKey === slotKey(slot.date, slot.period) ? 'is-just-dropped' : '',
+              justSwappedKey === slotKey(slot.date, slot.period) ? 'is-just-swapped' : '',
+            ]"
           >
-            Maison
-          </button>
-          <button
-            type="button"
-            class="planning-assign-modal__tab"
-            :class="{
-              'is-active':
-                formFor(activeAssignModal.date, activeAssignModal.period).category === 'quitoque',
-            }"
-            :disabled="!canUseQuitoque(activeAssignModal.date, activeAssignModal.period)"
-            @click="formFor(activeAssignModal.date, activeAssignModal.period).category = 'quitoque'"
-          >
-            Quitoque
-          </button>
-          <button
-            type="button"
-            class="planning-assign-modal__tab"
-            :class="{
-              'is-active':
-                formFor(activeAssignModal.date, activeAssignModal.period).category === 'restaurant',
-            }"
-            @click="
-              formFor(activeAssignModal.date, activeAssignModal.period).category = 'restaurant'
-            "
-          >
-            Restaurant
-          </button>
-        </div>
-
-        <template
-          v-if="formFor(activeAssignModal.date, activeAssignModal.period).category === 'home'"
+            <div v-if="!hasLunchAbove(slot.date, slot.period)" class="planning__day-banner">
+              <strong>{{
+                labelDate(slot.date, {
+                  weekday: 'short',
+                  day: 'numeric',
+                  month: 'short',
+                })
+              }}</strong>
+              <span>{{
+                slot.period === 'dinner'
+                  ? 'Soir de livraison'
+                  : orderedSlots.some((s) => s.date === slot.date && s.period === 'dinner')
+                    ? 'Midi & Soir'
+                    : 'Fin de cycle'
+              }}</span>
+            </div>
+            <div class="planning__slot-subhead">
+              <span class="planning__period-tag" :class="`planning__period-tag--${slot.period}`">{{
+                slot.period === 'lunch' ? 'Déjeuner' : 'Dîner'
+              }}</span>
+              <button
+                v-if="slot.meal"
+                class="planning__clear"
+                :aria-label="`Vider ${slot.period === 'lunch' ? 'le déjeuner' : 'le dîner'} du ${labelDate(slot.date)}`"
+                @click.stop="clearSlot(slot.date, slot.period)"
+              >
+                <X :size="15" aria-hidden="true" />
+              </button>
+            </div>
+            <div
+              v-if="slot.meal"
+              class="planning__meal-wrap"
+              @pointerdown="onMealPointerDown($event, slot)"
+            >
+              <RecipeCard
+                class="planning__recipe-card"
+                :title="slot.meal.title"
+                :source-label="
+                  slot.meal.category === 'restaurant'
+                    ? 'Restaurant'
+                    : (mealMetrics(slot.meal)?.sourceLabel ?? 'Maison')
+                "
+                :image-url="slot.meal.thumbnailUrl || slot.meal.imageUrl"
+                :description="slot.meal.notes || mealMetrics(slot.meal)?.description || null"
+                :total-minutes="mealMetrics(slot.meal)?.totalMinutes ?? null"
+                :calories-kcal="mealMetrics(slot.meal)?.caloriesKcal ?? null"
+                :nutri-score="mealMetrics(slot.meal)?.nutriScore ?? null"
+                :carbon-score="mealMetrics(slot.meal)?.carbonScore ?? null"
+                @open="openMealModal(slot)"
+              />
+            </div>
+            <button
+              v-else
+              type="button"
+              class="planning__add-slot-btn"
+              @click="openAssignModal(slot.date, slot.period)"
+            >
+              <Plus :size="16" aria-hidden="true" />
+              Ajouter un repas
+            </button>
+          </li>
+        </ol>
+        <p v-if="!selections.length" class="planning__note">
+          La sélection de recettes de cette livraison n’a pas encore été synchronisée.
+        </p>
+      </template>
+      <PlanningDayView
+        v-else-if="view === 'day'"
+        :date="selectedDate"
+        :today-date="todayDate"
+        :day="selectedDay"
+        :date-label="labelDate(selectedDate)"
+        :busy="busy"
+        :home-recipes="homeRecipes"
+        :available-selections="availableSelections"
+        :cycle-id-for-date="cycleIdForDate"
+        :can-use-quitoque="canUseQuitoque"
+        :form-for="formFor"
+        @save-slot="saveSlot"
+        @clear-slot="clearSlot"
+        @open-meal="(date, period, meal) => openMealModal({ date, period, meal })"
+        @open-week="changeView('week')"
+        @open-month="changeView('month')"
+        @go-today="goDate(todayDate, 'day')"
+      />
+      <PlanningMonthGrid
+        v-else
+        :month-dates="monthDates"
+        :selected-date="selectedDate"
+        :today-date="todayDate"
+        :days-by-date="daysByDate"
+        :label-date="labelDate"
+        @select-date="(date) => goDate(date, 'day')"
+      />
+      <Teleport to="body">
+        <div
+          v-if="floatingCard"
+          class="planning-drag-ghost"
+          :class="{ 'is-settling': floatingCard.settling }"
+          aria-hidden="true"
+          :style="{
+            width: `${floatingCard.width}px`,
+            transformOrigin: `${floatingCard.offsetX}px 18px`,
+            transform: `translate3d(${floatingCard.x}px, ${floatingCard.y}px, 0) rotate(${floatingCard.angle.toFixed(2)}deg) scale(${floatingCard.settling ? 1 : 1.04})`,
+          }"
         >
-          <input
-            v-model="assignRecipeSearch"
-            type="search"
-            class="planning-assign-modal__input"
-            placeholder="Filtrer vos recettes maison…"
-            aria-label="Filtrer les recettes maison"
-          />
-          <select
-            v-model="formFor(activeAssignModal.date, activeAssignModal.period).recipeId"
-            class="planning-assign-modal__input"
-            aria-label="Recette maison"
+          <div class="planning-drag-ghost__pin" />
+          <div
+            v-if="floatingCard.meal.thumbnailUrl || floatingCard.meal.imageUrl"
+            class="planning-drag-ghost__media"
           >
-            <option value="">Choisir une recette…</option>
-            <option v-for="recipe in filteredAssignHomeRecipes" :key="recipe.id" :value="recipe.id">
-              {{ recipe.title }}
+            <img :src="floatingCard.meal.thumbnailUrl || floatingCard.meal.imageUrl || ''" alt="" />
+          </div>
+          <div class="planning-drag-ghost__body">
+            <span
+              class="planning-drag-ghost__tag"
+              :class="`planning-drag-ghost__tag--${floatingCard.period}`"
+              >{{ floatingCard.period === 'lunch' ? 'Déjeuner' : 'Dîner' }}</span
+            >
+            <strong>{{ floatingCard.meal.title }}</strong>
+          </div>
+        </div>
+      </Teleport>
+
+      <PlanningMealModal
+        v-if="activeMealModal"
+        :date="activeMealModal.date"
+        :period="activeMealModal.period"
+        :date-label="labelDate(activeMealModal.date)"
+        :cycle-id="cycleIdForDate(activeMealModal.date)"
+        :meal="activeMealModal.meal"
+        :metrics="activeModalMetrics"
+        :selection="activeMealSelection"
+        @close="closeMealModal"
+        @clear="clearSlot"
+      />
+
+      <ModalDialog
+        v-if="activeAssignModal"
+        :open="true"
+        title="Ajouter un repas"
+        :badge="`${labelDate(activeAssignModal.date)} · ${activeAssignModal.period === 'lunch' ? 'Déjeuner' : 'Dîner'}`"
+        size="md"
+        close-label="Fermer"
+        @update:open="
+          (val) => {
+            if (!val) activeAssignModal = null
+          }
+        "
+      >
+        <form class="planning-assign-modal" @submit.prevent="submitAssignModal">
+          <div class="planning-assign-modal__tabs" role="group" aria-label="Type de repas">
+            <button
+              type="button"
+              class="planning-assign-modal__tab"
+              :class="{
+                'is-active':
+                  formFor(activeAssignModal.date, activeAssignModal.period).category === 'home',
+              }"
+              @click="formFor(activeAssignModal.date, activeAssignModal.period).category = 'home'"
+            >
+              Maison
+            </button>
+            <button
+              type="button"
+              class="planning-assign-modal__tab"
+              :class="{
+                'is-active':
+                  formFor(activeAssignModal.date, activeAssignModal.period).category === 'quitoque',
+              }"
+              :disabled="!canUseQuitoque(activeAssignModal.date, activeAssignModal.period)"
+              @click="
+                formFor(activeAssignModal.date, activeAssignModal.period).category = 'quitoque'
+              "
+            >
+              Quitoque
+            </button>
+            <button
+              type="button"
+              class="planning-assign-modal__tab"
+              :class="{
+                'is-active':
+                  formFor(activeAssignModal.date, activeAssignModal.period).category ===
+                  'restaurant',
+              }"
+              @click="
+                formFor(activeAssignModal.date, activeAssignModal.period).category = 'restaurant'
+              "
+            >
+              Restaurant
+            </button>
+          </div>
+
+          <template
+            v-if="formFor(activeAssignModal.date, activeAssignModal.period).category === 'home'"
+          >
+            <input
+              v-model="assignRecipeSearch"
+              type="search"
+              class="planning-assign-modal__input"
+              placeholder="Filtrer vos recettes maison…"
+              aria-label="Filtrer les recettes maison"
+            />
+            <select
+              v-model="formFor(activeAssignModal.date, activeAssignModal.period).recipeId"
+              class="planning-assign-modal__input"
+              aria-label="Recette maison"
+            >
+              <option value="">Choisir une recette…</option>
+              <option
+                v-for="recipe in filteredAssignHomeRecipes"
+                :key="recipe.id"
+                :value="recipe.id"
+              >
+                {{ recipe.title }}
+              </option>
+            </select>
+          </template>
+
+          <select
+            v-else-if="
+              formFor(activeAssignModal.date, activeAssignModal.period).category === 'quitoque'
+            "
+            v-model="formFor(activeAssignModal.date, activeAssignModal.period).selectionId"
+            class="planning-assign-modal__input"
+            aria-label="Recette Quitoque"
+          >
+            <option value="">Choisir une sélection Quitoque…</option>
+            <option v-for="item in availableSelections" :key="item.id" :value="item.id">
+              {{ item.title }}
             </option>
           </select>
-        </template>
 
-        <select
-          v-else-if="
-            formFor(activeAssignModal.date, activeAssignModal.period).category === 'quitoque'
-          "
-          v-model="formFor(activeAssignModal.date, activeAssignModal.period).selectionId"
-          class="planning-assign-modal__input"
-          aria-label="Recette Quitoque"
-        >
-          <option value="">Choisir une sélection Quitoque…</option>
-          <option v-for="item in availableSelections" :key="item.id" :value="item.id">
-            {{ item.title }}
-          </option>
-        </select>
+          <input
+            v-else
+            v-model="formFor(activeAssignModal.date, activeAssignModal.period).restaurantName"
+            type="text"
+            class="planning-assign-modal__input"
+            placeholder="Nom du restaurant ou sortie (facultatif)"
+            aria-label="Nom du restaurant"
+          />
 
-        <input
-          v-else
-          v-model="formFor(activeAssignModal.date, activeAssignModal.period).restaurantName"
-          type="text"
-          class="planning-assign-modal__input"
-          placeholder="Nom du restaurant ou sortie (facultatif)"
-          aria-label="Nom du restaurant"
-        />
-
-        <div
-          v-if="formFor(activeAssignModal.date, activeAssignModal.period).category !== 'restaurant'"
-          class="planning-assign-modal__servings"
-        >
-          <span class="planning-assign-modal__servings-label">
-            <Users :size="15" aria-hidden="true" />
-            Nombre de personnes
-          </span>
-          <div class="planning-assign-modal__stepper" role="group" aria-label="Nombre de personnes">
-            <button
-              type="button"
-              class="planning-assign-modal__step-btn"
-              :disabled="formFor(activeAssignModal.date, activeAssignModal.period).servings <= 1"
-              aria-label="Retirer une personne"
-              @click="
-                formFor(activeAssignModal.date, activeAssignModal.period).servings = Math.max(
-                  1,
-                  formFor(activeAssignModal.date, activeAssignModal.period).servings - 1,
-                )
-              "
-            >
-              <Minus :size="14" aria-hidden="true" />
-            </button>
-            <span class="planning-assign-modal__step-val">
-              {{ formFor(activeAssignModal.date, activeAssignModal.period).servings }} pers.
+          <div
+            v-if="
+              formFor(activeAssignModal.date, activeAssignModal.period).category !== 'restaurant'
+            "
+            class="planning-assign-modal__servings"
+          >
+            <span class="planning-assign-modal__servings-label">
+              <Users :size="15" aria-hidden="true" />
+              Nombre de personnes
             </span>
-            <button
-              type="button"
-              class="planning-assign-modal__step-btn"
-              :disabled="formFor(activeAssignModal.date, activeAssignModal.period).servings >= 24"
-              aria-label="Ajouter une personne"
-              @click="
-                formFor(activeAssignModal.date, activeAssignModal.period).servings = Math.min(
-                  24,
-                  formFor(activeAssignModal.date, activeAssignModal.period).servings + 1,
-                )
+            <div
+              class="planning-assign-modal__stepper"
+              role="group"
+              aria-label="Nombre de personnes"
+            >
+              <button
+                type="button"
+                class="planning-assign-modal__step-btn"
+                :disabled="formFor(activeAssignModal.date, activeAssignModal.period).servings <= 1"
+                aria-label="Retirer une personne"
+                @click="
+                  formFor(activeAssignModal.date, activeAssignModal.period).servings = Math.max(
+                    1,
+                    formFor(activeAssignModal.date, activeAssignModal.period).servings - 1,
+                  )
+                "
+              >
+                <Minus :size="14" aria-hidden="true" />
+              </button>
+              <span class="planning-assign-modal__step-val">
+                {{ formFor(activeAssignModal.date, activeAssignModal.period).servings }} pers.
+              </span>
+              <button
+                type="button"
+                class="planning-assign-modal__step-btn"
+                :disabled="formFor(activeAssignModal.date, activeAssignModal.period).servings >= 24"
+                aria-label="Ajouter une personne"
+                @click="
+                  formFor(activeAssignModal.date, activeAssignModal.period).servings = Math.min(
+                    24,
+                    formFor(activeAssignModal.date, activeAssignModal.period).servings + 1,
+                  )
+                "
+              >
+                <Plus :size="14" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          <input
+            v-model="formFor(activeAssignModal.date, activeAssignModal.period).notes"
+            type="text"
+            class="planning-assign-modal__input"
+            placeholder="Note facultative…"
+            aria-label="Note facultative"
+          />
+
+          <div class="planning-assign-modal__actions">
+            <Button type="button" variant="ghost" @click="activeAssignModal = null">Annuler</Button>
+            <Button
+              type="submit"
+              :loading="busy"
+              :disabled="
+                busy ||
+                (formFor(activeAssignModal.date, activeAssignModal.period).category === 'home' &&
+                  !formFor(activeAssignModal.date, activeAssignModal.period).recipeId) ||
+                (formFor(activeAssignModal.date, activeAssignModal.period).category ===
+                  'quitoque' &&
+                  !formFor(activeAssignModal.date, activeAssignModal.period).selectionId)
               "
             >
-              <Plus :size="14" aria-hidden="true" />
-            </button>
+              Enregistrer
+            </Button>
           </div>
-        </div>
+        </form>
+      </ModalDialog>
 
-        <input
-          v-model="formFor(activeAssignModal.date, activeAssignModal.period).notes"
-          type="text"
-          class="planning-assign-modal__input"
-          placeholder="Note facultative…"
-          aria-label="Note facultative"
-        />
-
-        <div class="planning-assign-modal__actions">
-          <Button type="button" variant="ghost" @click="activeAssignModal = null">Annuler</Button>
+      <ModalDialog
+        v-if="confirmDistribution"
+        v-model:open="confirmDistribution"
+        title="Remplacer la répartition automatique ?"
+        badge="Confirmation"
+        size="md"
+      >
+        <p>
+          Une répartition automatique existe déjà sur ce cycle. Voulez-vous la recalculer tout en
+          conservant vos choix manuels ?
+        </p>
+        <template #footer>
           <Button
-            type="submit"
-            :loading="busy"
-            :disabled="
-              busy ||
-              (formFor(activeAssignModal.date, activeAssignModal.period).category === 'home' &&
-                !formFor(activeAssignModal.date, activeAssignModal.period).recipeId) ||
-              (formFor(activeAssignModal.date, activeAssignModal.period).category === 'quitoque' &&
-                !formFor(activeAssignModal.date, activeAssignModal.period).selectionId)
+            variant="secondary"
+            :disabled="busy"
+            @click="
+              () => {
+                confirmDistribution = false
+                status = 'Répartition annulée.'
+              }
             "
           >
-            Enregistrer
+            Annuler
           </Button>
-        </div>
-      </form>
-    </ModalDialog>
-
-    <ModalDialog
-      v-if="confirmDistribution"
-      v-model:open="confirmDistribution"
-      title="Remplacer la répartition automatique ?"
-      badge="Confirmation"
-      size="md"
-    >
-      <p>
-        Une répartition automatique existe déjà sur ce cycle. Voulez-vous la recalculer tout en
-        conservant vos choix manuels ?
-      </p>
-      <template #footer>
-        <Button
-          variant="secondary"
-          :disabled="busy"
-          @click="
-            () => {
-              confirmDistribution = false
-              status = 'Répartition annulée.'
-            }
-          "
-        >
-          Annuler
-        </Button>
-        <Button :loading="busy" @click="distribute(true)">Remplacer la répartition</Button>
-      </template>
-    </ModalDialog>
+          <Button :loading="busy" @click="distribute(true)">Remplacer la répartition</Button>
+        </template>
+      </ModalDialog>
+    </template>
   </section>
 </template>
 
@@ -1721,6 +1818,54 @@ const {
   background: var(--q-shoot);
 }
 
+.planning__section-tabs {
+  display: inline-flex;
+  gap: var(--q-space-1);
+  padding: var(--q-space-1);
+  margin-bottom: var(--q-space-4);
+  border: 1px solid var(--q-leaf);
+  border-radius: var(--q-radius-control);
+  background: var(--q-peach);
+}
+
+.planning__section-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: var(--q-touch-target);
+  padding: 0 var(--q-space-4);
+  border: 1px solid transparent;
+  border-radius: var(--q-radius-control);
+  background: transparent;
+  color: var(--q-forest);
+  font-family: var(--q-font-display);
+  font-size: var(--q-type-body-small);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.planning__section-tab.is-active {
+  background: var(--q-forest);
+  color: var(--q-peach);
+}
+
+.planning__more-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--q-touch-target);
+  height: var(--q-touch-target);
+  border: 1px solid var(--q-leaf);
+  border-radius: var(--q-radius-control);
+  background: var(--q-peach);
+  color: var(--q-forest);
+  cursor: pointer;
+}
+
+.planning__more-btn:hover {
+  background: var(--q-shoot);
+}
+
 .planning__add-slot-btn {
   display: inline-flex;
   align-items: center;
@@ -2034,5 +2179,40 @@ const {
   font-size: 0.9375rem;
   font-weight: 750;
   line-height: 1.25;
+}
+
+.planning-options-menu {
+  z-index: var(--q-z-popover, 30);
+  display: grid;
+  gap: var(--q-space-1);
+  min-width: 14rem;
+  padding: var(--q-space-2);
+  border: 1.5px solid var(--q-forest);
+  border-radius: var(--q-radius-card);
+  background: var(--q-peach);
+  color: var(--q-forest);
+  box-shadow: 0 12px 28px rgba(23, 61, 44, 0.2);
+}
+
+.planning-options-menu__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--q-touch-target);
+  padding: 0 var(--q-space-3);
+  border: 0;
+  border-radius: var(--q-radius-control);
+  background: transparent;
+  color: var(--q-forest);
+  font-family: var(--q-font-display);
+  font-size: var(--q-type-body-small);
+  font-weight: 700;
+  text-decoration: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.planning-options-menu__item:hover {
+  background: var(--q-shoot);
 }
 </style>
