@@ -1,7 +1,16 @@
 <script setup lang="ts">
 defineOptions({ name: 'RecipeImportView' })
 
-import { ArrowLeft, Check, Download, ExternalLink, Globe, Link2, Search } from '@lucide/vue'
+import {
+  ArrowLeft,
+  Check,
+  Download,
+  ExternalLink,
+  Globe,
+  Link2,
+  Search,
+  SlidersHorizontal,
+} from '@lucide/vue'
 import { scaleIngredientsForServings } from '@quisera/shared/servings'
 import { useQueryClient } from '@tanstack/vue-query'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
@@ -26,10 +35,15 @@ import {
   type ImportedRecipeDraft,
 } from '@/recipes/api'
 
+defineProps<{
+  embedded?: boolean
+}>()
+
 const route = useRoute()
 const router = useRouter()
 const queryClient = useQueryClient()
 const toast = useToast()
+const filtersOpen = ref(false)
 const defaultServings = useHouseholdDefaultServings()
 const keepOriginalServings = ref(false)
 
@@ -259,6 +273,8 @@ onMounted(() => {
     activeTab.value = 'url'
     urlInput.value = initialUrl
     void analyzeUrl()
+  } else if (route.query['mode'] === 'url') {
+    activeTab.value = 'url'
   }
 })
 
@@ -388,7 +404,7 @@ async function importFromCatalog(item: ExternalCatalogItem) {
 
 <template>
   <div class="recipe-import">
-    <div class="recipe-import__top">
+    <div v-if="!embedded" class="recipe-import__top">
       <RouterLink class="recipe-back" to="/recettes">
         <ArrowLeft :size="18" aria-hidden="true" />
         Retour aux recettes
@@ -404,7 +420,7 @@ async function importFromCatalog(item: ExternalCatalogItem) {
     </div>
 
     <TabsRoot v-model="activeTab" class="import-tabs">
-      <TabsList class="import-tabs__list" aria-label="Mode d’importation">
+      <TabsList v-if="!embedded" class="import-tabs__list" aria-label="Mode d’importation">
         <TabsTrigger
           value="catalog"
           class="import-tabs__trigger"
@@ -435,12 +451,35 @@ async function importFromCatalog(item: ExternalCatalogItem) {
               :disabled="catalogLoading"
             />
           </label>
+          <button
+            type="button"
+            class="catalog-filters-toggle"
+            :class="{
+              'is-active': filtersOpen || activeFilterCount > 0 || catalogSource !== 'all',
+            }"
+            :aria-expanded="filtersOpen"
+            @click="filtersOpen = !filtersOpen"
+          >
+            <SlidersHorizontal :size="16" aria-hidden="true" />
+            <span>
+              Filtres{{
+                activeFilterCount + (catalogSource !== 'all' ? 1 : 0) > 0
+                  ? ` (${activeFilterCount + (catalogSource !== 'all' ? 1 : 0)})`
+                  : ''
+              }}
+            </span>
+          </button>
           <Button type="submit" :loading="catalogLoading">
             {{ catalogLoading ? 'Recherche…' : 'Chercher' }}
           </Button>
         </form>
 
-        <div class="catalog-sources" role="group" aria-label="Filtrer par site de recettes">
+        <div
+          v-if="filtersOpen"
+          class="catalog-sources"
+          role="group"
+          aria-label="Filtrer par site de recettes"
+        >
           <button
             v-for="src in SOURCES"
             :key="src.id"
@@ -469,7 +508,7 @@ async function importFromCatalog(item: ExternalCatalogItem) {
         <p v-if="catalogError" class="import-error" role="alert">Erreur : {{ catalogError }}</p>
 
         <div
-          v-if="hasSearched && catalogItems.length > 0"
+          v-if="filtersOpen && hasSearched && catalogItems.length > 0"
           class="catalog-filters-panel"
           role="group"
           aria-label="Filtres culinaires"
@@ -927,6 +966,32 @@ async function importFromCatalog(item: ExternalCatalogItem) {
   font-size: var(--q-type-metadata);
   font-weight: 700;
   cursor: pointer;
+}
+
+.catalog-filters-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: var(--q-touch-target);
+  padding: 0 var(--q-space-3);
+  border: 1px solid var(--q-leaf);
+  border-radius: var(--q-radius-control);
+  background: var(--q-sage);
+  color: var(--q-forest);
+  font-family: var(--q-font-display);
+  font-size: var(--q-type-body-small);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.catalog-filters-toggle:hover {
+  background: var(--q-shoot);
+}
+
+.catalog-filters-toggle.is-active {
+  background: var(--q-forest);
+  border-color: var(--q-forest);
+  color: var(--q-peach);
 }
 
 .catalog-source-pill__badge {

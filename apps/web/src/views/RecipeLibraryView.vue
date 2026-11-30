@@ -3,9 +3,10 @@ defineOptions({ name: 'RecipeLibraryView' })
 
 import {
   AlertTriangle,
-  Download,
+  BookOpen,
   Globe,
   Heart,
+  Link2,
   Plus,
   RefreshCw,
   Refrigerator,
@@ -35,14 +36,36 @@ import '@/styles/recipes.css'
 const FridgeWebDiscoverModal = defineAsyncComponent(
   () => import('@/components/fridge/FridgeWebDiscoverModal.vue'),
 )
+const RecipeImportView = defineAsyncComponent(() => import('@/views/RecipeImportView.vue'))
 
 const route = useRoute()
 const router = useRouter()
 const queryClient = useQueryClient()
 const toast = useToast()
 
+type LibrarySection = 'library' | 'fridge' | 'explorer'
+const activeSection = computed<LibrarySection>(() => {
+  if (route.query['tab'] === 'explorer') return 'explorer'
+  if (route.query['frigo'] === '1' || route.query['tab'] === 'frigo') return 'fridge'
+  return 'library'
+})
+const fridgeMode = computed(() => activeSection.value === 'fridge')
+
+function switchSection(section: LibrarySection) {
+  const nextQuery = { ...route.query }
+  delete nextQuery['frigo']
+  if (section === 'library') {
+    delete nextQuery['tab']
+  } else if (section === 'fridge') {
+    nextQuery['tab'] = 'frigo'
+    nextQuery['frigo'] = '1'
+  } else {
+    nextQuery['tab'] = 'explorer'
+  }
+  void router.replace({ query: nextQuery })
+}
+
 const source = ref<'house' | 'favorites'>('house')
-const fridgeMode = ref(route.query['frigo'] === '1')
 const includeStaples = ref(false)
 const fridgeBucketFilter = ref<'all' | 'ready' | 'almost'>('all')
 const webModalOpen = ref(false)
@@ -57,25 +80,6 @@ const tabs = [
   { id: 'house', label: 'Maison' },
   { id: 'favorites', label: 'Favoris' },
 ] as const
-
-watch(
-  () => route.query['frigo'],
-  (value) => {
-    fridgeMode.value = value === '1'
-  },
-)
-
-function toggleFridgeMode() {
-  const next = !fridgeMode.value
-  fridgeMode.value = next
-  const nextQuery = { ...route.query }
-  if (next) {
-    nextQuery['frigo'] = '1'
-  } else {
-    delete nextQuery['frigo']
-  }
-  void router.replace({ query: nextQuery })
-}
 
 watch([query, category, source, sort], () => {
   page.value = 1
@@ -215,8 +219,11 @@ async function toggleFavorite(recipe: RecipeSummary) {
         <p>Retrouvez vos recettes, ou gardez vos idées maison à portée de main.</p>
       </div>
       <div class="recipe-library__intro-actions">
-        <RouterLink class="recipe-import-link" to="/recettes/importer">
-          <Download :size="18" aria-hidden="true" /> Importer
+        <RouterLink
+          class="recipe-import-link"
+          :to="{ path: '/recettes/importer', query: { mode: 'url' } }"
+        >
+          <Link2 :size="17" aria-hidden="true" /> Coller un lien
         </RouterLink>
         <RouterLink class="recipe-create-link" to="/recettes/nouvelle">
           <Plus :size="18" aria-hidden="true" /> Nouvelle recette
@@ -224,253 +231,291 @@ async function toggleFavorite(recipe: RecipeSummary) {
       </div>
     </div>
 
-    <section class="recipe-library__toolbar" aria-label="Recherche et filtres">
-      <label class="recipe-search">
-        <Search :size="19" aria-hidden="true" />
-        <span class="sr-only">Rechercher une recette</span>
-        <input v-model="query" type="search" placeholder="Rechercher une recette…" />
-      </label>
-      <details class="recipe-filters" :open="!isCompact">
-        <summary>Filtres et tri</summary>
-        <div class="recipe-filter-controls">
-          <label class="recipe-sort">
-            <span>Trier par</span>
-            <select v-model="sort">
-              <option value="recent">Plus récentes</option>
-              <option value="title">Nom</option>
-              <option value="time">Durée</option>
-            </select>
-          </label>
-          <label class="recipe-category">
-            <span>Catégorie</span>
-            <input v-model="category" type="search" placeholder="Toutes les catégories" />
-          </label>
-        </div>
-      </details>
-    </section>
-
-    <div class="recipe-library__mode-row">
-      <TabsRoot v-if="!fridgeMode" v-model="source">
-        <TabsList class="recipe-tabs" aria-label="Sources des recettes">
-          <TabsTrigger
-            v-for="tab in tabs"
-            :key="tab.id"
-            :value="tab.id"
-            :class="{ 'is-active': source === tab.id }"
-          >
-            {{ tab.label }}
-          </TabsTrigger>
-        </TabsList>
-      </TabsRoot>
-
+    <nav class="recipe-section-tabs" aria-label="Espaces Recettes">
       <button
         type="button"
-        class="recipe-fridge-toggle"
-        :class="{ 'is-active': fridgeMode }"
-        :aria-pressed="fridgeMode"
-        @click="toggleFridgeMode"
+        class="recipe-section-tab"
+        :class="{ 'is-active': activeSection === 'library' }"
+        :aria-pressed="activeSection === 'library'"
+        @click="switchSection('library')"
       >
-        <Refrigerator :size="17" aria-hidden="true" />
+        <BookOpen :size="16" aria-hidden="true" />
+        Mes recettes
+      </button>
+      <button
+        type="button"
+        class="recipe-section-tab"
+        :class="{ 'is-active': activeSection === 'fridge' }"
+        :aria-pressed="activeSection === 'fridge'"
+        @click="switchSection('fridge')"
+      >
+        <Refrigerator :size="16" aria-hidden="true" />
         Avec mon frigo
       </button>
-    </div>
+      <button
+        type="button"
+        class="recipe-section-tab"
+        :class="{ 'is-active': activeSection === 'explorer' }"
+        :aria-pressed="activeSection === 'explorer'"
+        @click="switchSection('explorer')"
+      >
+        <Globe :size="16" aria-hidden="true" />
+        Explorer le web
+      </button>
+    </nav>
 
-    <section v-if="fridgeMode" class="recipe-fridge-bar" aria-label="Filtres du mode frigo">
-      <div class="recipe-fridge-bar__filters" role="group" aria-label="Filtrer par disponibilité">
-        <button
-          type="button"
-          class="recipe-fridge-chip"
-          :class="{ 'is-active': fridgeBucketFilter === 'all' }"
-          @click="fridgeBucketFilter = 'all'"
-        >
-          Toutes ({{ matchedEntries.length }})
-        </button>
-        <button
-          type="button"
-          class="recipe-fridge-chip"
-          :class="{ 'is-active': fridgeBucketFilter === 'ready' }"
-          @click="fridgeBucketFilter = 'ready'"
-        >
-          Prêtes (0 manquant)
-        </button>
-        <button
-          type="button"
-          class="recipe-fridge-chip"
-          :class="{ 'is-active': fridgeBucketFilter === 'almost' }"
-          @click="fridgeBucketFilter = 'almost'"
-        >
-          ≤ 2 manquants
-        </button>
+    <RecipeImportView v-if="activeSection === 'explorer'" embedded />
+
+    <template v-else>
+      <section class="recipe-library__toolbar" aria-label="Recherche et filtres">
+        <label class="recipe-search">
+          <Search :size="19" aria-hidden="true" />
+          <span class="sr-only">Rechercher une recette</span>
+          <input v-model="query" type="search" placeholder="Rechercher une recette…" />
+        </label>
+        <details class="recipe-filters" :open="!isCompact">
+          <summary>Filtres et tri</summary>
+          <div class="recipe-filter-controls">
+            <label class="recipe-sort">
+              <span>Trier par</span>
+              <select v-model="sort">
+                <option value="recent">Plus récentes</option>
+                <option value="title">Nom</option>
+                <option value="time">Durée</option>
+              </select>
+            </label>
+            <label class="recipe-category">
+              <span>Catégorie</span>
+              <input v-model="category" type="search" placeholder="Toutes les catégories" />
+            </label>
+          </div>
+        </details>
+      </section>
+
+      <div v-if="!fridgeMode" class="recipe-library__mode-row">
+        <TabsRoot v-model="source">
+          <TabsList class="recipe-tabs" aria-label="Sources des recettes">
+            <TabsTrigger
+              v-for="tab in tabs"
+              :key="tab.id"
+              :value="tab.id"
+              :class="{ 'is-active': source === tab.id }"
+            >
+              {{ tab.label }}
+            </TabsTrigger>
+          </TabsList>
+        </TabsRoot>
       </div>
 
-      <div class="recipe-fridge-bar__actions">
-        <label class="recipe-fridge-staples">
-          <input v-model="includeStaples" type="checkbox" />
-          <span>Inclure les basiques (sel, huile…)</span>
-        </label>
-        <RouterLink class="recipe-fridge-link" to="/frigo">Gérer mon frigo</RouterLink>
-        <Button
-          v-if="fridgeItems.length > 0"
-          type="button"
-          variant="secondary"
-          @click="webModalOpen = true"
-        >
-          <Globe :size="15" aria-hidden="true" />
-          Chercher sur le web
+      <section v-if="fridgeMode" class="recipe-fridge-bar" aria-label="Filtres du mode frigo">
+        <div class="recipe-fridge-bar__filters" role="group" aria-label="Filtrer par disponibilité">
+          <button
+            type="button"
+            class="recipe-fridge-chip"
+            :class="{ 'is-active': fridgeBucketFilter === 'all' }"
+            @click="fridgeBucketFilter = 'all'"
+          >
+            Toutes ({{ matchedEntries.length }})
+          </button>
+          <button
+            type="button"
+            class="recipe-fridge-chip"
+            :class="{ 'is-active': fridgeBucketFilter === 'ready' }"
+            @click="fridgeBucketFilter = 'ready'"
+          >
+            Prêtes (0 manquant)
+          </button>
+          <button
+            type="button"
+            class="recipe-fridge-chip"
+            :class="{ 'is-active': fridgeBucketFilter === 'almost' }"
+            @click="fridgeBucketFilter = 'almost'"
+          >
+            ≤ 2 manquants
+          </button>
+        </div>
+
+        <div class="recipe-fridge-bar__actions">
+          <label class="recipe-fridge-staples">
+            <input v-model="includeStaples" type="checkbox" />
+            <span>Inclure les basiques (sel, huile…)</span>
+          </label>
+          <RouterLink class="recipe-fridge-link" to="/frigo">Gérer mon frigo</RouterLink>
+          <Button
+            v-if="fridgeItems.length > 0"
+            type="button"
+            variant="secondary"
+            @click="webModalOpen = true"
+          >
+            <Globe :size="15" aria-hidden="true" />
+            Chercher sur le web
+          </Button>
+        </div>
+      </section>
+
+      <div
+        v-if="loading || (fridgeMode && fridgeMatchesLoading)"
+        class="recipe-state"
+        role="status"
+      >
+        Chargement de la bibliothèque…
+      </div>
+      <div v-else-if="error" class="recipe-state recipe-state--error" role="alert">
+        <p>{{ error }}</p>
+        <Button variant="secondary" @click="load">
+          <RefreshCw :size="17" aria-hidden="true" /> Réessayer
         </Button>
       </div>
-    </section>
-
-    <div v-if="loading || (fridgeMode && fridgeMatchesLoading)" class="recipe-state" role="status">
-      Chargement de la bibliothèque…
-    </div>
-    <div v-else-if="error" class="recipe-state recipe-state--error" role="alert">
-      <p>{{ error }}</p>
-      <Button variant="secondary" @click="load">
-        <RefreshCw :size="17" aria-hidden="true" /> Réessayer
-      </Button>
-    </div>
-    <template v-else-if="fridgeMode">
-      <div v-if="fridgeItems.length === 0" class="recipe-empty">
-        <h2>Votre frigo est encore vide</h2>
-        <p>Ajoutez quelques ingrédients dans votre frigo pour voir les recettes faisables.</p>
-        <RouterLink class="recipe-create-link" to="/frigo">
-          <Refrigerator :size="18" aria-hidden="true" /> Remplir mon frigo
+      <template v-else-if="fridgeMode">
+        <div v-if="fridgeItems.length === 0" class="recipe-empty">
+          <h2>Votre frigo est encore vide</h2>
+          <p>Ajoutez quelques ingrédients dans votre frigo pour voir les recettes faisables.</p>
+          <RouterLink class="recipe-create-link" to="/frigo">
+            <Refrigerator :size="18" aria-hidden="true" /> Remplir mon frigo
+          </RouterLink>
+        </div>
+        <div v-else-if="fridgeSections.length === 0" class="recipe-empty">
+          <h2>Aucune recette locale ne correspond</h2>
+          <p>
+            Essayez d’élargir le filtre ou cherchez de nouvelles idées sur le web avec vos
+            ingrédients.
+          </p>
+          <Button type="button" @click="webModalOpen = true">
+            <Globe :size="17" aria-hidden="true" /> Chercher sur le web
+          </Button>
+        </div>
+        <div v-else class="recipe-fridge-sections">
+          <section
+            v-for="section in fridgeSections"
+            :key="section.id"
+            class="recipe-fridge-section"
+          >
+            <header class="recipe-fridge-section__head">
+              <div>
+                <h2>{{ section.title }} ({{ section.entries.length }})</h2>
+                <p>{{ section.subtitle }}</p>
+              </div>
+            </header>
+            <div class="recipe-grid">
+              <RecipeCard
+                v-for="entry in section.entries"
+                :key="entry.recipe.id"
+                :title="entry.recipe.title"
+                :source-label="resolveRecipeSourceLabel(entry.recipe)"
+                :image-url="entry.recipe.thumbnailUrl ?? entry.recipe.imageUrl"
+                :description="entry.recipe.description"
+                :total-minutes="entry.recipe.totalMinutes"
+                :calories-kcal="entry.recipe.nutrition?.caloriesKcal ?? null"
+                :nutri-score="recipeMetricValue(entry.recipe.metrics, 'nutriScore')"
+                :carbon-score="recipeMetricValue(entry.recipe.metrics, 'carbonScore')"
+                :to="`/recettes/${entry.recipe.id}`"
+              >
+                <template #overlay>
+                  <IconButton
+                    class="recipe-card__favorite-btn"
+                    :label="entry.recipe.isFavorite ? 'Retirer des favoris' : 'Ajouter aux favoris'"
+                    :disabled="pendingFavoriteId === entry.recipe.id"
+                    :aria-pressed="entry.recipe.isFavorite"
+                    @click="toggleFavorite(entry.recipe)"
+                  >
+                    <Heart
+                      :size="20"
+                      :fill="entry.recipe.isFavorite ? 'currentColor' : 'none'"
+                      aria-hidden="true"
+                    />
+                  </IconButton>
+                </template>
+                <template #footer>
+                  <div class="recipe-fridge-footer">
+                    <div class="recipe-fridge-footer__row">
+                      <span class="recipe-fridge-ratio">
+                        {{ entry.match.matchedCount }}/{{ entry.match.totalCount }} ingrédients
+                      </span>
+                      <span v-if="entry.match.usesExpiringItems" class="recipe-fridge-dlc">
+                        <AlertTriangle :size="12" aria-hidden="true" />
+                        DLC proche
+                      </span>
+                    </div>
+                    <p v-if="entry.match.missingIngredients.length" class="recipe-fridge-missing">
+                      Manque : {{ entry.match.missingIngredients.slice(0, 3).join(', ')
+                      }}{{ entry.match.missingIngredients.length > 3 ? '…' : '' }}
+                    </p>
+                  </div>
+                </template>
+              </RecipeCard>
+            </div>
+          </section>
+        </div>
+      </template>
+      <div v-else-if="!result?.items.length" class="recipe-empty">
+        <h2>
+          {{
+            source === 'favorites' ? 'Aucun favori pour le moment' : 'La bibliothèque commence ici'
+          }}
+        </h2>
+        <p>
+          {{
+            source === 'favorites'
+              ? 'Les recettes ajoutées à vos favoris apparaîtront ici.'
+              : 'Ajoutez une recette maison pour commencer à constituer votre collection.'
+          }}
+        </p>
+        <RouterLink
+          v-if="source !== 'favorites'"
+          class="recipe-create-link"
+          to="/recettes/nouvelle"
+        >
+          <Plus :size="18" aria-hidden="true" /> Créer une recette
         </RouterLink>
       </div>
-      <div v-else-if="fridgeSections.length === 0" class="recipe-empty">
-        <h2>Aucune recette locale ne correspond</h2>
-        <p>
-          Essayez d’élargir le filtre ou cherchez de nouvelles idées sur le web avec vos
-          ingrédients.
+      <template v-else>
+        <p class="recipe-result-count">
+          {{ result.total }} recette{{ result.total === 1 ? '' : 's' }}
         </p>
-        <Button type="button" @click="webModalOpen = true">
-          <Globe :size="17" aria-hidden="true" /> Chercher sur le web
-        </Button>
-      </div>
-      <div v-else class="recipe-fridge-sections">
-        <section v-for="section in fridgeSections" :key="section.id" class="recipe-fridge-section">
-          <header class="recipe-fridge-section__head">
-            <div>
-              <h2>{{ section.title }} ({{ section.entries.length }})</h2>
-              <p>{{ section.subtitle }}</p>
-            </div>
-          </header>
-          <div class="recipe-grid">
-            <RecipeCard
-              v-for="entry in section.entries"
-              :key="entry.recipe.id"
-              :title="entry.recipe.title"
-              :source-label="resolveRecipeSourceLabel(entry.recipe)"
-              :image-url="entry.recipe.thumbnailUrl ?? entry.recipe.imageUrl"
-              :description="entry.recipe.description"
-              :total-minutes="entry.recipe.totalMinutes"
-              :calories-kcal="entry.recipe.nutrition?.caloriesKcal ?? null"
-              :nutri-score="recipeMetricValue(entry.recipe.metrics, 'nutriScore')"
-              :carbon-score="recipeMetricValue(entry.recipe.metrics, 'carbonScore')"
-              :to="`/recettes/${entry.recipe.id}`"
-            >
-              <template #overlay>
-                <IconButton
-                  class="recipe-card__favorite-btn"
-                  :label="entry.recipe.isFavorite ? 'Retirer des favoris' : 'Ajouter aux favoris'"
-                  :disabled="pendingFavoriteId === entry.recipe.id"
-                  :aria-pressed="entry.recipe.isFavorite"
-                  @click="toggleFavorite(entry.recipe)"
-                >
-                  <Heart
-                    :size="20"
-                    :fill="entry.recipe.isFavorite ? 'currentColor' : 'none'"
-                    aria-hidden="true"
-                  />
-                </IconButton>
-              </template>
-              <template #footer>
-                <div class="recipe-fridge-footer">
-                  <div class="recipe-fridge-footer__row">
-                    <span class="recipe-fridge-ratio">
-                      {{ entry.match.matchedCount }}/{{ entry.match.totalCount }} ingrédients
-                    </span>
-                    <span v-if="entry.match.usesExpiringItems" class="recipe-fridge-dlc">
-                      <AlertTriangle :size="12" aria-hidden="true" />
-                      DLC proche
-                    </span>
-                  </div>
-                  <p v-if="entry.match.missingIngredients.length" class="recipe-fridge-missing">
-                    Manque : {{ entry.match.missingIngredients.slice(0, 3).join(', ')
-                    }}{{ entry.match.missingIngredients.length > 3 ? '…' : '' }}
-                  </p>
-                </div>
-              </template>
-            </RecipeCard>
-          </div>
-        </section>
-      </div>
-    </template>
-    <div v-else-if="!result?.items.length" class="recipe-empty">
-      <h2>
-        {{
-          source === 'favorites' ? 'Aucun favori pour le moment' : 'La bibliothèque commence ici'
-        }}
-      </h2>
-      <p>
-        {{
-          source === 'favorites'
-            ? 'Les recettes ajoutées à vos favoris apparaîtront ici.'
-            : 'Ajoutez une recette maison pour commencer à constituer votre collection.'
-        }}
-      </p>
-      <RouterLink v-if="source !== 'favorites'" class="recipe-create-link" to="/recettes/nouvelle">
-        <Plus :size="18" aria-hidden="true" /> Créer une recette
-      </RouterLink>
-    </div>
-    <template v-else>
-      <p class="recipe-result-count">
-        {{ result.total }} recette{{ result.total === 1 ? '' : 's' }}
-      </p>
-      <div class="recipe-grid">
-        <RecipeCard
-          v-for="item in result.items"
-          :key="item.id"
-          v-memo="[item.id, item.updatedAt, item.isFavorite, pendingFavoriteId === item.id]"
-          :title="item.title"
-          :source-label="resolveRecipeSourceLabel(item)"
-          :image-url="item.thumbnailUrl ?? item.imageUrl"
-          :description="item.description"
-          :total-minutes="item.totalMinutes"
-          :calories-kcal="item.nutrition?.caloriesKcal ?? null"
-          :nutri-score="recipeMetricValue(item.metrics, 'nutriScore')"
-          :carbon-score="recipeMetricValue(item.metrics, 'carbonScore')"
-          :to="`/recettes/${item.id}`"
-        >
-          <template #overlay>
-            <IconButton
-              class="recipe-card__favorite-btn"
-              :label="item.isFavorite ? 'Retirer des favoris' : 'Ajouter aux favoris'"
-              :disabled="pendingFavoriteId === item.id"
-              :aria-pressed="item.isFavorite"
-              @click="toggleFavorite(item)"
-            >
-              <Heart
-                :size="20"
-                :fill="item.isFavorite ? 'currentColor' : 'none'"
-                aria-hidden="true"
-              />
-            </IconButton>
-          </template>
-        </RecipeCard>
-      </div>
-      <div v-if="result.total > result.pageSize" class="recipe-pagination">
-        <Button variant="secondary" :disabled="page <= 1" @click="page--">Précédent</Button>
-        <span>Page {{ result.page }} · {{ Math.ceil(result.total / result.pageSize) }}</span>
-        <Button
-          variant="secondary"
-          :disabled="page * result.pageSize >= result.total"
-          @click="page++"
-        >
-          Suivant
-        </Button>
-      </div>
+        <div class="recipe-grid">
+          <RecipeCard
+            v-for="item in result.items"
+            :key="item.id"
+            v-memo="[item.id, item.updatedAt, item.isFavorite, pendingFavoriteId === item.id]"
+            :title="item.title"
+            :source-label="resolveRecipeSourceLabel(item)"
+            :image-url="item.thumbnailUrl ?? item.imageUrl"
+            :description="item.description"
+            :total-minutes="item.totalMinutes"
+            :calories-kcal="item.nutrition?.caloriesKcal ?? null"
+            :nutri-score="recipeMetricValue(item.metrics, 'nutriScore')"
+            :carbon-score="recipeMetricValue(item.metrics, 'carbonScore')"
+            :to="`/recettes/${item.id}`"
+          >
+            <template #overlay>
+              <IconButton
+                class="recipe-card__favorite-btn"
+                :label="item.isFavorite ? 'Retirer des favoris' : 'Ajouter aux favoris'"
+                :disabled="pendingFavoriteId === item.id"
+                :aria-pressed="item.isFavorite"
+                @click="toggleFavorite(item)"
+              >
+                <Heart
+                  :size="20"
+                  :fill="item.isFavorite ? 'currentColor' : 'none'"
+                  aria-hidden="true"
+                />
+              </IconButton>
+            </template>
+          </RecipeCard>
+        </div>
+        <div v-if="result.total > result.pageSize" class="recipe-pagination">
+          <Button variant="secondary" :disabled="page <= 1" @click="page--">Précédent</Button>
+          <span>Page {{ result.page }} · {{ Math.ceil(result.total / result.pageSize) }}</span>
+          <Button
+            variant="secondary"
+            :disabled="page * result.pageSize >= result.total"
+            @click="page++"
+          >
+            Suivant
+          </Button>
+        </div>
+      </template>
     </template>
 
     <FridgeWebDiscoverModal v-if="webModalOpen" v-model:open="webModalOpen" :items="fridgeItems" />
@@ -478,6 +523,37 @@ async function toggleFavorite(recipe: RecipeSummary) {
 </template>
 
 <style scoped>
+.recipe-section-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--q-space-1);
+  padding: var(--q-space-1);
+  border: 1px solid var(--q-leaf);
+  border-radius: var(--q-radius-control);
+  background: var(--q-peach);
+}
+
+.recipe-section-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: var(--q-touch-target);
+  padding: 0 var(--q-space-3);
+  border: 1px solid transparent;
+  border-radius: var(--q-radius-control);
+  background: transparent;
+  color: var(--q-forest);
+  font-family: var(--q-font-display);
+  font-size: var(--q-type-body-small);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.recipe-section-tab.is-active {
+  background: var(--q-forest);
+  color: var(--q-peach);
+}
+
 .recipe-card__favorite-btn {
   background: var(--q-peach);
 }

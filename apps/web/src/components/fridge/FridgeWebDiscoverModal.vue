@@ -66,7 +66,7 @@ async function runDiscover() {
   <ModalDialog
     v-model:open="modalOpen"
     title="Idées de recettes sur le web"
-    badge="Marmiton · 750g · Jow · CuisineAZ"
+    badge="12 sites culinaires francophones"
     close-label="Fermer la recherche web"
   >
     <div class="web-discover">

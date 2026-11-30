@@ -5,7 +5,7 @@ import {
   AlertTriangle,
   ArrowRight,
   CalendarClock,
-  Globe,
+  Ellipsis,
   GripVertical,
   Minus,
   Plus,
@@ -13,6 +13,7 @@ import {
   ScanBarcode,
   Search,
   Snowflake,
+  Sparkles,
   Trash2,
   UtensilsCrossed,
 } from '@lucide/vue'
@@ -44,9 +45,6 @@ import {
 } from '@/fridge/helpers'
 import { queryKeys } from '@/lib/query'
 
-const FridgeWebDiscoverModal = defineAsyncComponent(
-  () => import('@/components/fridge/FridgeWebDiscoverModal.vue'),
-)
 const FridgeBarcodeModal = defineAsyncComponent(
   () => import('@/components/fridge/FridgeBarcodeModal.vue'),
 )
@@ -72,9 +70,9 @@ const filterQuery = ref('')
 const selectedZone = ref<FridgeZone>('fridge')
 const adding = ref(false)
 const showSuggestions = ref(false)
-const webModalOpen = ref(false)
 const scannerModalOpen = ref(false)
-const editingExpiryId = ref<string | null>(null)
+const showExpress = ref(false)
+const expandedItemId = ref<string | null>(null)
 const draggingItemId = ref<string | null>(null)
 const dragOverZone = ref<FridgeZone | null>(null)
 
@@ -255,7 +253,7 @@ function stepQuantity(item: FridgeItem, delta: 1 | -1) {
 }
 
 function setExpiry(item: FridgeItem, expiresOn: string | null) {
-  editingExpiryId.value = null
+  expandedItemId.value = null
   optimisticUpdateMutation.mutate({ kind: 'update', id: item.id, payload: { expiresOn } })
 }
 
@@ -326,15 +324,6 @@ function onDragEnd() {
           </span>
           <ArrowRight :size="16" aria-hidden="true" />
         </RouterLink>
-        <Button
-          v-if="items.length > 0"
-          type="button"
-          variant="secondary"
-          @click="webModalOpen = true"
-        >
-          <Globe :size="16" aria-hidden="true" />
-          Idées web
-        </Button>
       </div>
     </header>
 
@@ -357,10 +346,23 @@ function onDragEnd() {
           </button>
         </div>
 
-        <button type="button" class="frigo-scan-btn" @click="scannerModalOpen = true">
-          <ScanBarcode :size="17" aria-hidden="true" />
-          Scanner code-barres
-        </button>
+        <div class="frigo-command__top-actions">
+          <button
+            v-if="items.length > 0"
+            type="button"
+            class="frigo-express-toggle"
+            :class="{ 'is-active': showExpress }"
+            :aria-expanded="showExpress"
+            @click="showExpress = !showExpress"
+          >
+            <Sparkles :size="15" aria-hidden="true" />
+            Ajouts rapides
+          </button>
+          <button type="button" class="frigo-scan-btn" @click="scannerModalOpen = true">
+            <ScanBarcode :size="17" aria-hidden="true" />
+            Scanner
+          </button>
+        </div>
       </div>
 
       <div class="frigo-command__bar">
@@ -400,7 +402,11 @@ function onDragEnd() {
         </span>
       </div>
 
-      <div class="frigo-express" aria-label="Ajouts express en un clic">
+      <div
+        v-if="items.length === 0 || showExpress"
+        class="frigo-express"
+        aria-label="Ajouts express en un clic"
+      >
         <span class="frigo-express__label">Express :</span>
         <button
           v-for="preset in EXPRESS_PRESETS"
@@ -536,67 +542,73 @@ function onDragEnd() {
                   >
                     <Plus :size="13" aria-hidden="true" />
                   </button>
+                  <button
+                    type="button"
+                    class="frigo-icon-btn"
+                    :aria-expanded="expandedItemId === item.id"
+                    :aria-label="`Options pour ${item.name}`"
+                    @click="expandedItemId = expandedItemId === item.id ? null : item.id"
+                  >
+                    <Ellipsis :size="14" aria-hidden="true" />
+                  </button>
                 </div>
               </div>
 
-              <div class="frigo-item__controls">
-                <button
-                  type="button"
-                  class="frigo-mini-btn"
-                  :aria-expanded="editingExpiryId === item.id"
-                  @click="editingExpiryId = editingExpiryId === item.id ? null : item.id"
-                >
+              <div v-if="expandedItemId === item.id" class="frigo-item__drawer">
+                <div class="frigo-item__controls">
+                  <select
+                    class="frigo-zone-select"
+                    :value="item.zone"
+                    :aria-label="`Zone de ${item.name}`"
+                    @change="
+                      moveZone(item, ($event.target as HTMLSelectElement).value as FridgeZone)
+                    "
+                  >
+                    <option v-for="z in FRIDGE_ZONES" :key="z.id" :value="z.id">
+                      {{ z.label }}
+                    </option>
+                  </select>
+                  <button
+                    type="button"
+                    class="frigo-icon-btn frigo-icon-btn--danger"
+                    :aria-label="`Retirer ${item.name}`"
+                    @click="removeItem(item)"
+                  >
+                    <Trash2 :size="14" aria-hidden="true" />
+                  </button>
+                </div>
+                <div class="frigo-dlc-editor">
                   <CalendarClock :size="13" aria-hidden="true" />
-                  DLC
-                </button>
-                <select
-                  class="frigo-zone-select"
-                  :value="item.zone"
-                  :aria-label="`Zone de ${item.name}`"
-                  @change="moveZone(item, ($event.target as HTMLSelectElement).value as FridgeZone)"
-                >
-                  <option v-for="z in FRIDGE_ZONES" :key="z.id" :value="z.id">{{ z.label }}</option>
-                </select>
-                <button
-                  type="button"
-                  class="frigo-icon-btn frigo-icon-btn--danger"
-                  :aria-label="`Retirer ${item.name}`"
-                  @click="removeItem(item)"
-                >
-                  <Trash2 :size="14" aria-hidden="true" />
-                </button>
-              </div>
-
-              <div v-if="editingExpiryId === item.id" class="frigo-dlc-editor">
-                <button
-                  type="button"
-                  class="frigo-dlc-chip"
-                  @click="setExpiry(item, addDaysToCivilDate(today, 3))"
-                >
-                  +3 j
-                </button>
-                <button
-                  type="button"
-                  class="frigo-dlc-chip"
-                  @click="setExpiry(item, addDaysToCivilDate(today, 7))"
-                >
-                  +7 j
-                </button>
-                <input
-                  type="date"
-                  class="frigo-dlc-input"
-                  :value="item.expiresOn ?? ''"
-                  :aria-label="`Date limite de consommation pour ${item.name}`"
-                  @change="setExpiry(item, ($event.target as HTMLInputElement).value || null)"
-                />
-                <button
-                  v-if="item.expiresOn"
-                  type="button"
-                  class="frigo-dlc-chip frigo-dlc-chip--clear"
-                  @click="setExpiry(item, null)"
-                >
-                  Retirer
-                </button>
+                  <button
+                    type="button"
+                    class="frigo-dlc-chip"
+                    @click="setExpiry(item, addDaysToCivilDate(today, 3))"
+                  >
+                    +3 j
+                  </button>
+                  <button
+                    type="button"
+                    class="frigo-dlc-chip"
+                    @click="setExpiry(item, addDaysToCivilDate(today, 7))"
+                  >
+                    +7 j
+                  </button>
+                  <input
+                    type="date"
+                    class="frigo-dlc-input"
+                    :value="item.expiresOn ?? ''"
+                    :aria-label="`Date limite de consommation pour ${item.name}`"
+                    @change="setExpiry(item, ($event.target as HTMLInputElement).value || null)"
+                  />
+                  <button
+                    v-if="item.expiresOn"
+                    type="button"
+                    class="frigo-dlc-chip frigo-dlc-chip--clear"
+                    @click="setExpiry(item, null)"
+                  >
+                    Retirer
+                  </button>
+                </div>
               </div>
             </li>
           </TransitionGroup>
@@ -604,7 +616,6 @@ function onDragEnd() {
       </div>
     </template>
 
-    <FridgeWebDiscoverModal v-if="webModalOpen" v-model:open="webModalOpen" :items="items" />
     <FridgeBarcodeModal
       v-if="scannerModalOpen"
       v-model:open="scannerModalOpen"
@@ -710,6 +721,40 @@ function onDragEnd() {
   background: var(--q-forest);
   color: var(--q-peach);
   border-color: var(--q-forest);
+}
+
+.frigo-command__top-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--q-space-2);
+}
+
+.frigo-express-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: var(--q-touch-target);
+  padding: 0 var(--q-space-3);
+  border: 1px solid var(--q-leaf);
+  border-radius: var(--q-radius-control);
+  background: var(--q-sage);
+  color: var(--q-forest);
+  font-size: var(--q-type-metadata);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.frigo-express-toggle.is-active {
+  background: var(--q-forest);
+  color: var(--q-peach);
+}
+
+.frigo-item__drawer {
+  display: grid;
+  gap: var(--q-space-2);
+  padding-top: var(--q-space-2);
+  border-top: 1px dashed var(--q-leaf);
 }
 
 .frigo-scan-btn {
