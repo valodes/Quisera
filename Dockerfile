@@ -33,7 +33,7 @@ COPY --from=build --chown=node:node /workspace/runtime /app
 COPY --from=build --chown=node:node /workspace/apps/api/dist /app/dist
 COPY --from=build --chown=node:node /workspace/apps/api/drizzle /app/drizzle
 COPY --from=build --chown=node:node /workspace/apps/web/dist /app/public
-RUN mkdir -p /data && chown node:node /data
+RUN mkdir -p /data/recipe-photos && chown -R node:node /data
 USER node
 EXPOSE 3000
-CMD ["node", "dist/index.js"]
+CMD ["sh", "-c", "node dist/db/migrate.js && exec node dist/index.js"]
