@@ -179,6 +179,8 @@ export function useSlotDrag(options: {
     window.removeEventListener('pointermove', handlePointerMove)
     window.removeEventListener('pointerup', handlePointerUp)
     window.removeEventListener('pointercancel', stopPointerDrag)
+    window.removeEventListener('lostpointercapture', stopPointerDrag)
+    window.removeEventListener('blur', stopPointerDrag)
     if (dragRafId !== null) {
       window.cancelAnimationFrame(dragRafId)
       dragRafId = null
@@ -272,6 +274,8 @@ export function useSlotDrag(options: {
     window.addEventListener('pointermove', handlePointerMove)
     window.addEventListener('pointerup', handlePointerUp)
     window.addEventListener('pointercancel', stopPointerDrag)
+    window.addEventListener('lostpointercapture', stopPointerDrag)
+    window.addEventListener('blur', stopPointerDrag)
   }
 
   onBeforeUnmount(() => {

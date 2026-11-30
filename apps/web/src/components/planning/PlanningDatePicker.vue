@@ -419,13 +419,13 @@ function shiftQuickWeek(offsetWeeks: number) {
 <style>
 .pdp-popover {
   z-index: var(--q-z-popover, 30);
-  width: 20.5rem;
+  width: min(22.5rem, calc(100vw - 1rem));
   padding: var(--q-space-3);
   border: 1.5px solid var(--q-forest);
   border-radius: var(--q-radius-card);
   background: var(--q-peach);
   color: var(--q-forest);
-  box-shadow: 0 14px 32px rgba(23, 61, 44, 0.2);
+  box-shadow: 0 14px 32px color-mix(in srgb, var(--q-forest) 24%, transparent);
 }
 
 .pdp-popover__head {
@@ -447,8 +447,8 @@ function shiftQuickWeek(offsetWeeks: number) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2rem;
-  height: 2rem;
+  width: var(--q-touch-target);
+  height: var(--q-touch-target);
   border: 1px solid var(--q-leaf);
   border-radius: var(--q-radius-control);
   background: var(--q-sage);
@@ -482,7 +482,8 @@ function shiftQuickWeek(offsetWeeks: number) {
 }
 
 .pdp-cal__wd.is-weekend {
-  color: var(--q-terracotta);
+  color: var(--q-forest);
+  font-weight: 800;
 }
 
 .pdp-cal__row {
@@ -517,7 +518,7 @@ function shiftQuickWeek(offsetWeeks: number) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 2.15rem;
+  min-height: var(--q-touch-target);
   border: 0;
   border-radius: var(--q-radius-control);
   background: transparent;
@@ -533,7 +534,7 @@ function shiftQuickWeek(offsetWeeks: number) {
 }
 
 .pdp-cal__day.is-outside {
-  opacity: 0.42;
+  color: var(--q-leaf);
 }
 
 .pdp-cal__day.is-today {
@@ -621,7 +622,7 @@ function shiftQuickWeek(offsetWeeks: number) {
 
 .pdp-quick-btn {
   flex: 1;
-  min-height: 2.25rem;
+  min-height: var(--q-touch-target);
   padding: 0 var(--q-space-2);
   border: 1px solid var(--q-leaf);
   border-radius: var(--q-radius-control);

@@ -194,7 +194,8 @@ const cells = computed(() =>
 }
 
 .month-cell.is-outside {
-  opacity: 0.58;
+  color: var(--q-leaf);
+  background: var(--q-sage);
 }
 
 .month-cell.is-today {

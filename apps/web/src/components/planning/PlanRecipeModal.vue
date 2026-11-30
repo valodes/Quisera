@@ -220,7 +220,7 @@ const planMutation = useMutation({
 }
 
 .plan-modal__day-chip {
-  min-height: 2.25rem;
+  min-height: var(--q-touch-target);
   padding: 0 var(--q-space-3);
   border: 1px solid var(--q-leaf);
   border-radius: var(--q-radius-control);
@@ -317,8 +317,8 @@ const planMutation = useMutation({
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2.25rem;
-  height: 2.25rem;
+  width: var(--q-touch-target);
+  height: var(--q-touch-target);
   border: 1px solid var(--q-leaf);
   border-radius: var(--q-radius-control);
   background: var(--q-peach);
@@ -331,7 +331,8 @@ const planMutation = useMutation({
 }
 
 .plan-modal__step-btn:disabled {
-  opacity: 0.4;
+  border-style: dashed;
+  color: var(--q-leaf);
   cursor: not-allowed;
 }
 

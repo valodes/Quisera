@@ -686,7 +686,7 @@ function cookingLinkFor(meal: SlotMeal) {
 .day-action-btn--danger {
   margin-left: auto;
   border-color: var(--q-tomato);
-  color: var(--q-terracotta);
+  color: var(--q-forest);
 }
 
 .day-card__empty {
@@ -724,8 +724,8 @@ function cookingLinkFor(meal: SlotMeal) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2rem;
-  height: 2rem;
+  width: var(--q-touch-target);
+  height: var(--q-touch-target);
   border: 1px solid var(--q-leaf);
   border-radius: var(--q-radius-control);
   background: var(--q-peach);

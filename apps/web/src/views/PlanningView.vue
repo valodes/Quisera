@@ -28,6 +28,7 @@ import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka
 import PlanningDatePicker from '@/components/planning/PlanningDatePicker.vue'
 import RecipeCard from '@/components/recipes/RecipeCard.vue'
 import Button from '@/components/ui/Button.vue'
+import SkeletonBlock from '@/components/ui/SkeletonBlock.vue'
 import { useToast } from '@/components/ui/toast'
 import { queryKeys } from '@/lib/query'
 import { listRecipes } from '@/recipes/api'
@@ -641,7 +642,7 @@ async function saveSlot(date: string, period: 'lunch' | 'dinner') {
         restaurantName: form.restaurantName,
         notes: form.notes,
       })
-    status.value = 'Repas enregistré.'
+    toast.success('Repas enregistré.')
     await load(false, true)
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : 'Enregistrement impossible.'
@@ -650,12 +651,55 @@ async function saveSlot(date: string, period: 'lunch' | 'dinner') {
   }
 }
 async function clearSlot(date: string, period: 'lunch' | 'dinner') {
+  const previousMeal = daysByDate.value.get(date)?.[period].meal ?? null
   try {
     await clearPlanningSlot(date, period)
     if (activeMealModal.value?.date === date && activeMealModal.value?.period === period)
       activeMealModal.value = null
-    status.value = 'Créneau libéré.'
     await load(false, true)
+    if (previousMeal) {
+      toast.success(`« ${previousMeal.title} » retiré.`, {
+        label: 'Annuler',
+        onClick: async () => {
+          try {
+            if (previousMeal.category === 'home' && previousMeal.recipeId) {
+              await savePlanningSlot({
+                date,
+                period,
+                category: 'home',
+                recipeId: previousMeal.recipeId,
+                servings: previousMeal.servings ?? null,
+                notes: previousMeal.notes,
+              })
+            } else if (previousMeal.category === 'quitoque' && previousMeal.selectionId) {
+              await savePlanningSlot({
+                date,
+                period,
+                category: 'quitoque',
+                selectionId: previousMeal.selectionId,
+                servings: previousMeal.servings ?? null,
+                notes: previousMeal.notes,
+              })
+            } else if (previousMeal.category === 'restaurant') {
+              await savePlanningSlot({
+                date,
+                period,
+                category: 'restaurant',
+                ...(previousMeal.restaurantName
+                  ? { restaurantName: previousMeal.restaurantName }
+                  : {}),
+                ...(previousMeal.notes ? { notes: previousMeal.notes } : {}),
+              })
+            }
+            await load(false, true)
+          } catch {
+            toast.error('Impossible de restaurer ce repas.')
+          }
+        },
+      })
+    } else {
+      toast.success('Créneau libéré.')
+    }
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : 'Suppression impossible.'
   }
@@ -821,7 +865,17 @@ const {
           </PopoverRoot>
         </div>
       </div>
-      <div v-if="loading" class="planning__empty" role="status">Chargement du calendrier…</div>
+      <div
+        v-if="loading"
+        class="planning__skeleton"
+        role="status"
+        aria-label="Chargement du calendrier"
+      >
+        <SkeletonBlock height="10rem" />
+        <SkeletonBlock height="10rem" />
+        <SkeletonBlock height="10rem" />
+        <SkeletonBlock height="10rem" />
+      </div>
       <template v-else-if="view === 'week'">
         <ol class="planning__slots">
           <li
@@ -1923,7 +1977,8 @@ const {
 }
 
 .planning-assign-modal__tab:disabled {
-  opacity: 0.42;
+  border-style: dashed;
+  color: var(--q-leaf);
   cursor: not-allowed;
 }
 
@@ -1970,8 +2025,8 @@ const {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2.25rem;
-  height: 2.25rem;
+  width: var(--q-touch-target);
+  height: var(--q-touch-target);
   border: 1px solid var(--q-leaf);
   border-radius: var(--q-radius-control);
   background: var(--q-peach);
@@ -1984,7 +2039,8 @@ const {
 }
 
 .planning-assign-modal__step-btn:disabled {
-  opacity: 0.4;
+  border-style: dashed;
+  color: var(--q-leaf);
   cursor: not-allowed;
 }
 
@@ -2006,14 +2062,10 @@ const {
   border-top: 1px solid var(--q-sage);
 }
 
-.planning__form {
+.planning__skeleton {
   display: grid;
-  gap: 0.5rem;
-}
-
-.planning__restaurant-fields {
-  display: grid;
-  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: var(--q-space-3);
 }
 
 .planning__message,
@@ -2031,22 +2083,6 @@ const {
   background: var(--q-peach);
   border-color: var(--q-tomato);
   outline: 2px solid var(--q-tomato);
-}
-
-.planning__day {
-  max-width: 52rem;
-}
-
-.planning__day-slot {
-  padding: var(--q-space-4);
-  margin-block: var(--q-space-3);
-  background: var(--q-peach);
-  border-radius: var(--q-radius-card);
-  flex-wrap: wrap;
-}
-
-.planning__day-slot h3 {
-  margin: 0;
 }
 
 .planning button:focus-visible,
@@ -2191,7 +2227,7 @@ const {
   border-radius: var(--q-radius-card);
   background: var(--q-peach);
   color: var(--q-forest);
-  box-shadow: 0 12px 28px rgba(23, 61, 44, 0.2);
+  box-shadow: 0 12px 28px color-mix(in srgb, var(--q-forest) 24%, transparent);
 }
 
 .planning-options-menu__item {

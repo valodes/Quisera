@@ -481,7 +481,7 @@ async function handleToggleWallet() {
 <style scoped>
 .planif-recap {
   display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(20rem, 0.85fr);
+  grid-template-columns: minmax(0, 1.45fr) minmax(min(100%, 20rem), 0.85fr);
   gap: var(--q-space-4);
   align-items: start;
 }
@@ -586,7 +586,7 @@ async function handleToggleWallet() {
   gap: 0.35rem;
 }
 .recap-pill {
-  min-height: 36px;
+  min-height: var(--q-touch-target);
   padding: 0.25rem 0.75rem;
   border: 1px solid var(--q-leaf);
   border-radius: var(--q-radius-control);
@@ -761,7 +761,7 @@ async function handleToggleWallet() {
   align-items: center;
   gap: 0.25rem;
   flex: none;
-  min-height: 36px;
+  min-height: var(--q-touch-target);
   padding: 0 0.7rem;
   border: 1px solid var(--q-forest);
   border-radius: var(--q-radius-control);

@@ -54,7 +54,12 @@ const structuredSteps = computed(() =>
   >
     <div class="planif-modal-content">
       <div v-if="product.imageUrl" class="planif-modal__media">
-        <img :src="product.imageUrl" :alt="`Photographie de ${product.title}`" />
+        <img
+          :src="product.imageUrl"
+          :alt="`Photographie de ${product.title}`"
+          loading="lazy"
+          decoding="async"
+        />
       </div>
 
       <div class="planif-modal__badges">

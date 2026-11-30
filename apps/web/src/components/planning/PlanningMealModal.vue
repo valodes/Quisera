@@ -145,6 +145,8 @@ function difficultyLabel(value: string | null | undefined) {
         <img
           :src="meal.imageUrl || meal.thumbnailUrl || ''"
           :alt="`Photographie de ${meal.title}`"
+          loading="lazy"
+          decoding="async"
         />
       </div>
 
