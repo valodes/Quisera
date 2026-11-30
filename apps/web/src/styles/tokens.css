@@ -160,3 +160,33 @@
   --q-sidebar-text: #e8f3e6;
   --q-board-bg: #0a1410;
 }
+
+:root[data-theme='sakura-nuit'] {
+  color-scheme: dark;
+  --q-forest: #fbe8f0;
+  --q-terracotta: #f58ca8;
+  --q-leaf: #d896b0;
+  --q-sage: #1a1118;
+  --q-peach: #261822;
+  --q-shoot: #323c26;
+  --q-coral: #5c273b;
+  --q-tomato: #f47292;
+  --q-sidebar-bg: #120b10;
+  --q-sidebar-text: #fbe8f0;
+  --q-board-bg: #120b10;
+}
+
+:root[data-theme='espresso-nuit'] {
+  color-scheme: dark;
+  --q-forest: #f5ebe0;
+  --q-terracotta: #ee8a62;
+  --q-leaf: #c9a17a;
+  --q-sage: #18120e;
+  --q-peach: #251c16;
+  --q-shoot: #3c3420;
+  --q-coral: #5e3222;
+  --q-tomato: #f07458;
+  --q-sidebar-bg: #100c09;
+  --q-sidebar-text: #f5ebe0;
+  --q-board-bg: #100c09;
+}

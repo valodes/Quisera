@@ -1,7 +1,15 @@
 import { useStorage } from '@vueuse/core'
 import { watch } from 'vue'
 
-export type ThemeId = 'jardin' | 'catppuccin' | 'moccachino' | 'sakura' | 'nocturne' | 'foret-nuit'
+export type ThemeId =
+  | 'jardin'
+  | 'catppuccin'
+  | 'moccachino'
+  | 'sakura'
+  | 'nocturne'
+  | 'foret-nuit'
+  | 'sakura-nuit'
+  | 'espresso-nuit'
 
 export type ThemeOption = {
   id: ThemeId
@@ -90,6 +98,32 @@ export const themeOptions: readonly ThemeOption[] = [
       { label: 'Brume claire', hex: '#E8F3E6' },
       { label: 'Mousse', hex: '#2D4A2B' },
       { label: 'Braise', hex: '#633526' },
+    ],
+  },
+  {
+    id: 'sakura-nuit',
+    name: 'Sakura Sombre',
+    description: 'Thème sombre velours prune, pétale sakura et matcha nuit.',
+    mode: 'dark',
+    swatches: [
+      { label: 'Prune nuit', hex: '#1A1118' },
+      { label: 'Aubergine', hex: '#261822' },
+      { label: 'Soie sakura', hex: '#FBE8F0' },
+      { label: 'Matcha nuit', hex: '#323C26' },
+      { label: 'Cerise sombre', hex: '#5C273B' },
+    ],
+  },
+  {
+    id: 'espresso-nuit',
+    name: 'Espresso Nocturne',
+    description: 'Thème sombre café torréfié, crème d’avoine et cannelle chaude.',
+    mode: 'dark',
+    swatches: [
+      { label: 'Espresso', hex: '#18120E' },
+      { label: 'Cacao chaud', hex: '#251C16' },
+      { label: 'Crème avoine', hex: '#F5EBE0' },
+      { label: 'Cardamome', hex: '#3C3420' },
+      { label: 'Cannelle', hex: '#5E3222' },
     ],
   },
 ] as const

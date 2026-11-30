@@ -69,6 +69,16 @@ const themes = [
     selector: ":root[data-theme='foret-nuit']",
     hasExplicitSidebar: true,
   },
+  {
+    name: 'sakura-nuit',
+    selector: ":root[data-theme='sakura-nuit']",
+    hasExplicitSidebar: true,
+  },
+  {
+    name: 'espresso-nuit',
+    selector: ":root[data-theme='espresso-nuit']",
+    hasExplicitSidebar: true,
+  },
 ] as const
 
 describe.each(themes)('Theme "$name" WCAG contrast', (theme) => {
