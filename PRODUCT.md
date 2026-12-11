@@ -8,7 +8,7 @@ web
 
 ## Users
 
-The confirmed audience is one private household. It is inferred that household members organize meals and use the cooking guidance; the household's roles and membership rules are undecided.
+The confirmed audience is one private household. It is inferred that household members organize meals and use the cooking guidance; household membership is open, with `owner` and `member` roles (ADR 0001), while what each role may do remains undecided.
 
 ## Product Purpose
 
@@ -45,7 +45,7 @@ Authenticated live responses verified the recipe catalog shape, category/tag fie
 
 ## Product Principles
 
-- Keep the experience focused on one household; exact membership and permission rules remain undecided.
+- Keep the experience focused on one household; membership is open with owner and member roles (ADR 0001), while exact permission rules remain undecided.
 - Carry the plan from desktop organization into mobile and tablet cooking guidance.
 - Show nutrition and environmental information only when verified, and make missing values explicit.
 - Do not imply that the product works offline.
@@ -57,5 +57,5 @@ The user requires WCAG 2.2 AA for the interface. No additional user-specific acc
 ## Open Decisions
 
 - The product's distinctive positioning and success measures beyond the stated planning and cooking tasks are undecided.
-- Household membership, roles, and privacy controls are undecided.
+- Household role permissions and privacy controls are undecided.
 - Recipe content and verified nutrition/carbon data sources are not yet supplied.
