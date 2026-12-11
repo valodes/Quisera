@@ -47,3 +47,17 @@
 ## Limites de phase
 
 Le dépôt est greenfield. Ne consulter, copier ni réutiliser aucun code, fichier, architecture ou configuration de Quitoque+ ou d'un autre projet. Tant que cela n'est pas explicitement demandé, ne créer ni page, composant applicatif, fonctionnalité métier, route API, modèle métier, fixture, fausse API ou intégration externe.
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues on `valodes/Quisera`, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default canonical roles, used as-is. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` at the repo root, ADRs in `docs/adr/`. See `docs/agents/domain.md`.
